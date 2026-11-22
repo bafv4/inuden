@@ -370,6 +370,19 @@ for X in DAY_STORE:
 cs,links=all_conf2(tr)
 print("車両を置いた状態での競合",len(cs))
 for c in cs[:8]: print("   ",c[0],fmt(c[1]),[(x.kind,x.o,x.d,fmt(x.dep(x.o))) for x in involved(c)][:3],c[4])
+# 夜の回送は、置いたままの車両でふさがる線を判定に入れる前に時刻を決めているので、ここでぶつかったものは時刻を選び直す（2026-11-22。
+# 加速性能 3.3・60・100 の候補で、軒屋 22:19発 → 蓮木市 22:34着 の夜の回送が、蓮木市の置いてある車両でふさがった線と重なったため）
+if NIGHT and cs:
+    for k in [k for k in night if any(k in involved(c) for c in cs)]:
+        a,l=k.o,k.src; dep_old=k.dep(a); n_now=len(all_conf2(tr)[0]); t0=max(l.arr(a)+300,T(21,0)); best=None
+        for d in range(0,4*3600,60):
+            k.dep0=t0+d; k.compute()
+            n1=len(all_conf2(tr)[0])
+            if n1<n_now: best=t0+d; break
+        if best is None: k.dep0=dep_old; k.compute(); print("夜の回送の時刻を選び直せなかった",a,"→",k.d,fmt(dep_old))
+        else: print(f"夜の回送の時刻を選び直した {a}{fmt(dep_old)}発 → {fmt(k.dep(a))}発（{k.d}{fmt(k.arr(k.d))}着。置いてある車両でふさがる線とぶつかったため）")
+    cs,links=all_conf2(tr)
+    print("選び直したあとの競合",len(cs))
 for t in tr:
     if getattr(t,"src",None) is not None: links[t]=t.src
 # ---- 4) 終日のダイヤのとき：両数のつじつま。朝の始発の編成の両数（駅ごと）と、1日の終わりにその駅にある車両（走り終えた編成＋置いてある車両）を比べ、
@@ -416,6 +429,16 @@ if NIGHT:
 #   朝だけのダイヤ（11:30 ごろまで）を通すときは、10時より前の停車だけを見る（描いている範囲の端は、後ろの列車がまだないので縮みすぎる）。
 #   奥雲線の各停の犬塚の停車（本人の指示）には触らない。日中の列車も対象（日中は快速の15秒などごく小さいものだけが縮む）。TRIM=0 でやめる
 TRIM=int(os.environ.get("TRIM","15"))
+# 縮めない停車の例外（2026-11-22 本人の指示「finalizeで縮めない例外のしくみをつけて」）：4'・4'' で縮めない停車を指定する。
+#   環境変数 KEEP_HOLD＝「種別,始発駅,始発駅の発車時刻,駅」を ; で区切る（例 "各停,高島,8:06,本位堂"）。列車の属性 keep_hold（駅の集合）でも指定できる
+def _hms(s):
+    p=[int(v) for v in s.split(":")]; return T(p[0],p[1],p[2] if len(p)>2 else 0)
+KEEP_HOLD=[(a,b,_hms(c),d) for a,b,c,d in (x.split(",") for x in os.environ.get("KEEP_HOLD","").split(";") if x)]
+def kept(t,x):
+    return x in (getattr(t,"keep_hold",None) or ()) or any(t.kind==k and t.o==o and abs(t.dep(t.o)-dp)<1 and x==st for k,o,dp,st in KEEP_HOLD)
+if KEEP_HOLD:
+    hit=[(k,o,dp,st) for k,o,dp,st in KEEP_HOLD if not any(t.kind==k and t.o==o and abs(t.dep(t.o)-dp)<1 for t in tr)]
+    print("縮めない停車（KEEP_HOLD）：",[f"{k} {o}{fmt(dp)}発 {st}" for k,o,dp,st in KEEP_HOLD],("／見つからない列車 "+str([f"{k} {o}{fmt(dp)}発" for k,o,dp,st in hit])) if hit else "")
 if TRIM:
     _SLS=set(net.MN[net.MN.index("犬塚"):])
     def _lonely(t,x):
@@ -444,7 +467,7 @@ if TRIM:
         for t in tr:
             if getattr(t,"src",None) is not None: lk[t]=t.src
         return {id(d):(id(a) if a is not None else None) for d,a in lk.items()}
-    cand=sorted([(t.arr(x),i,t,x) for i,t in enumerate(tr) for x,h in t.hold.items() if h>0 and x in t.times and x not in (t.o,t.d) and not (t.note=="奥雲線" and x=="犬塚") and getattr(t,"split",None)!=x and (NIGHT or t.arr(x)<T(10,0)) and _lonely(t,x)],key=lambda z:z[:2])
+    cand=sorted([(t.arr(x),i,t,x) for i,t in enumerate(tr) for x,h in t.hold.items() if h>0 and x in t.times and x not in (t.o,t.d) and not (t.note=="奥雲線" and x=="犬塚") and getattr(t,"split",None)!=x and (NIGHT or t.arr(x)<T(10,0)) and not kept(t,x) and _lonely(t,x)],key=lambda z:z[:2])
     lm0=_linkmap(); trimmed=[]
     for _,_,t,x in cand:
         n0=len(all_conf2(tr)[0]); h0=dict(t.hold); h=h0[x]; a1=t.arr(t.d); ok=None
@@ -474,7 +497,7 @@ if PASSTRIM and TRIM:
         return [u for u in tr if u is not t and u.dir==t.dir and x in u.times and nx in u.times and u.o!=x and u.d!=x and a<=u.arr(x) and u.dep(x)<=d and (u.arr(x)>a or u.dep(x)<d)]
     lm0=_linkmap(); ptrim={}
     for rnd in range(3):
-        cand=sorted([(t.arr(x),i,t,x) for i,t in enumerate(tr) for x,h in t.hold.items() if h>0 and x in t.times and x not in (t.o,t.d) and not (t.note=="奥雲線" and x=="犬塚") and getattr(t,"split",None)!=x and (NIGHT or t.arr(x)<T(10,0))],key=lambda z:z[:2])
+        cand=sorted([(t.arr(x),i,t,x) for i,t in enumerate(tr) for x,h in t.hold.items() if h>0 and x in t.times and x not in (t.o,t.d) and not (t.note=="奥雲線" and x=="犬塚") and getattr(t,"split",None)!=x and (NIGHT or t.arr(x)<T(10,0)) and not kept(t,x)],key=lambda z:z[:2])
         nch=0
         for _,_,t,x in cand:
             if x not in t.hold: continue

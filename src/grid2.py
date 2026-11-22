@@ -88,6 +88,7 @@ def prune(trains,S,win):
                 if shrink(None,put,s["shift"]): changed=True
     apply()
     return S
+TAG=os.environ.get("TAG","")      # 出力のファイル名の末尾に付ける（性能を替えた候補などで、既存の結果を上書きしないように）
 SOLVER=os.environ.get("SOLVER","3")
 PRUNE=os.environ.get("PRUNE","1")=="1"
 def solve_pattern(down,up):
@@ -134,7 +135,7 @@ if __name__=="__main__":
         r=solve_pattern(down,up)
         if r is None: print("解けない"); sys.exit(1)
         tr,S=r
-        fn=f"../data/cyc2_{down[1]}_{down[2]}_{up[1]}_{up[2]}.pkl"
+        fn=f"../data/cyc2_{down[1]}_{down[2]}_{up[1]}_{up[2]}{TAG}.pkl"
         pickle.dump((tr,S,tuple(down),tuple(up)),open(fn,"wb")); print("保存",fn)
         print(evaluate(down,up))
         sys.exit(0)
@@ -165,7 +166,7 @@ if __name__=="__main__":
     with Pool(int(os.environ.get("PROCS",str(max(1,os.cpu_count()-1))))) as p:
         res=[x for x in p.imap_unordered(_run,cands,chunksize=4) if x]
     res.sort(key=lambda r:r[0])
-    out=f"../data/grid2_{mode}.txt"
+    out=f"../data/grid2_{mode}{TAG}.txt"
     with open(out,"w",encoding="utf-8") as f:
         for r in res: f.write(repr(r)+"\n")
     print("解けた",len(res))

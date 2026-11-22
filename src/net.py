@@ -22,6 +22,13 @@ def lim_main(km):
 def lim_h(km): return 120
 # 車両
 A0=2.5;V1=40.0;V2=80.0;BRK=3.0;VMAX=120.0
+# 環境変数 PERF="起動加速度,定出力の始まり,特性域の始まり"（km/h/s, km/h, km/h）で加速性能を替えて試せる（2026-11-22 本人の依頼で
+# 3.3,60,100 の候補を作るときに足した）。指定がなければ上の値（採用しているダイヤはこの値で作ってある）。
+# pickle の列車は時刻を持っているが、始発時刻・停車延長を変えると今の性能で計算し直すので、候補を扱うときは毎回同じ PERF を付けること
+import os as _os
+if _os.environ.get("PERF"):
+    A0,V1,V2=(float(x) for x in _os.environ["PERF"].split(","))
+    if _os.environ.get("PERF_QUIET")!="1": print(f"[net] 加速性能 PERF={A0:g},{V1:g},{V2:g}（既定 2.5,40,80 と違う）",flush=True)
 def res(v): return (13+0.15*v+0.0024*v*v)/1000/1.1*3.6
 def acc(v):
     a=A0 if v<=V1 else (A0*V1/v if v<=V2 else A0*V1*V2/v/v)

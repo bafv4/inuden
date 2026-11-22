@@ -20,12 +20,19 @@ import build as BM
 from build import T, UP_BASE
 from try_up import nominal
 from net import HN, K2, TOTAL_CAP, SINGLE_SEC, single_sec_of
-from sched import H_DEP, H_ARR, PAD, SPAD
+from sched import H_DEP, H_ARR, PAD, SPAD, HW_DIFF
 try:
     from ortools.sat.python import cp_model
 except ImportError:
     sys.exit("OR-Tools が入っていません。 python -m pip install ortools で入れてください")
 
+MINGAP_D = int(os.environ.get("MINGAP_D", "0"))     # 下りの3種別の軒屋発の間隔の下限（秒）。0 なら mingap（120秒）。2026-11-22 本人の「下りの間隔をもう少し一定に」で足した
+# NOHOLD_AT：指定の駅でだけ停車延長をさせない列車。「向き,種別,始発,終着,駅」を ; で区切る（例 "D,快速,軒屋,犬塚,新狛野"）。2026-11-22 本人の「下りの快速が新狛野で待つのはどうにかなりませんか」で足した
+# THROAT_AT：終点の入口で、出発のあと何秒以内に着く列車を認めないか。「駅:秒」を ; で区切る（例 "軒屋:90"）。2026-11-22 に足した（nh7 で軒屋の入口の交差が31件出たため）
+THROAT_AT = {a: int(b) for a, b in (x.split(":") for x in os.environ.get("THROAT_AT", "").split(";") if x)}
+NOHOLD_AT = {}
+for _x in os.environ.get("NOHOLD_AT", "").split(";"):
+    if _x: _p = _x.split(","); NOHOLD_AT.setdefault(tuple(_p[:4]), set()).add(_p[4])
 U = 15; P = 3600 // U; EPS = 1e-6                    # 変数の単位は15秒、周期は240単位
 OC = set(K2) | {x for x, c in TOTAL_CAP.items() if c >= 2} | {"学院前"}     # 順序が入れ替われる駅（2線以上）
 XSTA = ("就島", "秋田台", "新狛野", "犬塚")           # ops.cross_conf の対象駅
@@ -180,6 +187,7 @@ def build_model(C, structured=True, hold_max=40, shift_max=59, mingap=120, exp_h
             hm = hold_max if c.kind == "各停" else exp_hold_max
             c.hold = {x: m.iv(0, hm, "h") for x in c.route[1:-1] if c.stop[x] and x in OC}     # 停車延長は2線以上の停車駅だけ
             if not c.note and (c.dir, c.kind, c.o, c.d) in no_hold: c.hold = {}               # 途中では待たせない（繰り下げだけ）
+            for x in (NOHOLD_AT.get((c.dir, c.kind, c.o, c.d), ()) if not c.note else ()): c.hold.pop(x, None)     # 指定の駅だけ待たせない（環境変数 NOHOLD_AT）
             c.shift = m.iv(0, shift_max, "s")
             if slow_max: c.slowv = {x: m.iv(0, slow_max, "sl") for x in c.route[1:]}       # 徐行：1駅間ごとに slow_max まで
     by = {c.key: c for c in C}; V = m.vars
@@ -188,10 +196,13 @@ def build_model(C, structured=True, hold_max=40, shift_max=59, mingap=120, exp_h
         offU = [m.iv(0, 59, "oU") for _ in range(3)]
         br = {"HASU_D": m.iv(4, 60, "br"), "HASU_U": m.iv(4, 60, "br"), "OKU_D": m.iv(4, 239, "br"), "OKU_U": m.iv(4, 239, "br")}
         info.update(offD=offD, offU=offU, br=br)
+        for _x in os.environ.get("OFFD", "").split(";"):      # 下りのオフセット（軒屋発、15分枠の頭からの秒）の範囲。「種別,下限,上限」（例 "快速,300,420"）。2026-11-22 に足した
+            if _x: _k, _lo, _hi = _x.split(","); m.m.add(m.vars[offD[KIND.index(_k)]] >= int(_lo) // U); m.m.add(m.vars[offD[KIND.index(_k)]] <= int(_hi) // U)
         for off in (offD, offU):          # 3種別のオフセットどうしは mingap 以上あける（grid2 の MINGAP と同じ）
             for a in range(3):
                 for b in range(a + 1, 3):
-                    k = m.k(); m.rng(L({off[b]: 1, off[a]: -1, k: 60}), mingap, 900 - mingap)
+                    g = MINGAP_D if (off is offD and MINGAP_D) else mingap       # 下りだけ広げられる（環境変数 MINGAP_D）
+                    k = m.k(); m.rng(L({off[b]: 1, off[a]: -1, k: 60}), g, 900 - g)
         for c in C:
             if c.note: continue
             j = KIND.index(c.kind)
@@ -258,8 +269,12 @@ def build_model(C, structured=True, hold_max=40, shift_max=59, mingap=120, exp_h
                     elif (ci.stop[a] or cj.stop[a]) and ci.through(a) and cj.through(a):
                         (si, ei), (sj_, ej) = ci.iv(a), cj.iv(a)       # 1線の駅：在線が重ならない
                         m.ge(sj_ - ei + m.per(k), 0); m.ge(si - ej - m.per(k), -3600)
-                    m.rng(cj.dep(a) - ci.dep(a) + m.per(k), H_DEP, 3600 - H_DEP)
-                    m.rng(cj.arr(b) - ci.arr(b) + m.per(k), H_ARR, 3600 - H_ARR)
+                    hd, ha = H_DEP, H_ARR
+                    if HW_DIFF:        # 速さの違う列車どうしは HW_DIFF 秒（sched.same_speed と同じ見方。所要が変数を含むときは90秒のまま）
+                        di = ci.arr(b) - ci.dep(a); dj = cj.arr(b) - cj.dep(a)
+                        if not any(di.t.values()) and not any(dj.t.values()) and not (ci.stop.get(a, True) == cj.stop.get(a, True) and ci.stop.get(b, True) == cj.stop.get(b, True) and abs(di.c - dj.c) < 1): hd = ha = min(HW_DIFF, H_DEP)
+                    m.rng(cj.dep(a) - ci.dep(a) + m.per(k), hd, 3600 - hd)
+                    m.rng(cj.arr(b) - ci.arr(b) + m.per(k), ha, 3600 - ha)
                     prev = True
     if no_same_overtake:      # 同じ種別どうしは追い越さない（時刻差の折り返し k が駅の前後で変わらない）
         for ci, cj, a, k1, k2 in over:
@@ -384,6 +399,11 @@ def build_model(C, structured=True, hold_max=40, shift_max=59, mingap=120, exp_h
     ev = {}                # 始発駅の発車・終着駅の到着
     for c in C:
         ev.setdefault((c.o, "発"), []).append((c, c.dep(c.o))); ev.setdefault((c.d, "着"), []).append((c, c.arr(c.d)))
+    for st, th in THROAT_AT.items():     # 終点の入口：出発のあと th 秒以内に別の列車が着かない（tracks.py の THROAT と同じ考え。番線は見ない、安全側）
+        for ca, ta in ev.get((st, "着"), []):
+            for cd, td in ev.get((st, "発"), []):
+                if ca is cd: continue
+                k = m.k(); m.rng(ta - td + m.per(k), th, 3600 - 1)
     pens = []; devs = []
     for (st, kd), G in ev.items():
         n = len(G)
@@ -595,7 +615,9 @@ if __name__ == "__main__":
     br0 = {k: getattr(run_all, k) for k in BR_KEYS}
     seconds = float(os.environ.get("TIME", "180")); workers = int(os.environ.get("WORKERS", str(max(1, (os.cpu_count() or 4) - 2))))
     nohold = [tuple(x.split(",")) for x in os.environ.get("NOHOLD", "").split(";") if x]
-    kw = dict(hold_max=int(os.environ.get("HOLD_L", "40")), no_hold=nohold)
+    kw = dict(hold_max=int(os.environ.get("HOLD_L", "40")), exp_hold_max=int(os.environ.get("EXP_HOLD_L", "40")), no_hold=nohold)
+    if os.environ.get("TIGHT_AT"):      # 詰まりの目安（秒）を駅ごとに替える。「駅,発か着,秒」を ; で区切る（例 "犬塚,着,180"）。2026-11-22 に足した
+        kw["tight_target"] = {(a, b): int(c) for a, b, c in (x.split(",") for x in os.environ["TIGHT_AT"].split(";") if x)}      # EXP_HOLD_L：優等列車の停車延長の上限（15秒単位。2026-11-22 に足した）
     report("入力（保存されている列車）", tr0)
     trc, Sc, r = canon(down0, up0, br0, S0)
     hint = None; start = None
@@ -625,8 +647,9 @@ if __name__ == "__main__":
     if tr is None: sys.exit("既存の判定での競合を修復できなかった。保存しません")
     if r: cs, mt = report(f"修復後（{r} 回）", tr)
     bad = [t for t in tr if (t.dir, t.kind, t.o, t.d) in nohold and any(v for x, v in t.hold.items() if x != t.o)]
+    bad += [t for t in tr if any(t.hold.get(x) for x in NOHOLD_AT.get((t.dir, t.kind, t.o, t.d), ()))]
     if bad: sys.exit(f"NOHOLD の列車に途中の停車延長が残った（{bad[0].kind}{bad[0].o}→{bad[0].d} {bad[0].hold}）。保存しません")
-    if start is not None and mt["評価"] >= start: sys.exit(f"入力（{start}）より良くならなかった。保存しません")
+    if start is not None and mt["評価"] >= start and os.environ.get("FORCE_SAVE") != "1": sys.exit(f"入力（{start}）より良くならなかった。保存しません（FORCE_SAVE=1 で保存する。NOHOLD を足して条件を厳しくしたときなど）")
     out = sys.argv[3] if len(sys.argv) > 3 else f"cyc3_{down[1]}_{down[2]}_{up[0]}_{up[1]}_{up[2]}.pkl"
     pickle.dump((tr, S, tuple(down), tuple(up)), open(out, "wb"))
     brs = ",".join(str(br[k]) for k in BR_KEYS)

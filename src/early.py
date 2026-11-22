@@ -558,6 +558,9 @@ if os.environ.get("NOFEED") != "1":
         feed_via(tr, "犬塚", [("就島", None)], CAP_STABLE["犬塚"], leadmax=3600)
     say(f"蓮木市への送り込み（置ける数 {CAP_STABLE['蓮木市']}）：夜を越す編成で出る列車は " + "、".join(fmt(t.dep(t.o)) + t.kind for t in heads(tr, "蓮木市")))
     feed_via(tr, "蓮木市", [("学院前", None), ("就島", "学院前")], CAP_STABLE["蓮木市"])
+    if len(heads(tr, "高島")) > CAP_STABLE["高島"]:      # 2026-11-22：加速性能 3.3・60・100 の候補で高島が置ける数を1本超えたので足した（採用版は4本ちょうどで、何もしない）
+        say(f"高島への送り込み（置ける数 {CAP_STABLE['高島']}）：夜を越す編成で出る列車は " + "、".join(fmt(t.dep(t.o)) + t.kind for t in heads(tr, "高島")))
+        feed_via(tr, "高島", [("就島", None)], CAP_STABLE["高島"])
 # ---- 折返しの交差：折返しの相手を入れ替えれば消えるものは、相手を指定して消す（列車の時刻は動かさない）
 def fix_cross(tr):
     while True:

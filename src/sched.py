@@ -3,9 +3,19 @@ from net import *
 RANK={"快速":3,"急行":2,"各停":1,"回送":2}
 H_DEP=90; H_ARR=90; PAD=30; SPAD=30
 H_PASS=30     # 待避のあとの発車：抜いた列車がその駅を出て（通過して）から、抜かれた列車が出るまでの最低の間隔（2026-11-11 本人が「30秒でいい」と決めた。それまでは H_DEP と同じ90秒）
-def need_dep(A,B,a):
+if os.environ.get("H_PASS"): H_PASS=int(os.environ["H_PASS"])     # 環境変数で替えられる（2026-11-22。日中パターンを作り直すとき、pesp.py のモデルが90秒のままなので grid2.py も H_PASS=90 で探す。採用案もこの形で作ってから finalize.py で30秒に詰めた）
+# 速さの違う列車どうしの続行の間隔（2026-11-22 本人の指示「続行の間隔を30秒まで狭めてほしい（並行ダイヤのところを除く）」。
+# 並行ダイヤ＝前後の列車がその駅間を同じ停車・通過の形・同じ所要で走るところは H_DEP・H_ARR（90秒）のまま。環境変数 HW_DIFF（秒）で働く。
+# 指定しなければ 0 で、今までと同じ。加速度を上げた候補だけに使う）
+HW_DIFF=int(os.environ.get("HW_DIFF","0"))
+def same_speed(A,B,a,b):
+    return A.stopped(a)==B.stopped(a) and A.stopped(b)==B.stopped(b) and abs((A.arr(b)-A.dep(a))-(B.arr(b)-B.dep(a)))<1
+def need_arr(A,B,a,b):
+    return HW_DIFF if HW_DIFF and not same_speed(A,B,a,b) else H_ARR
+def need_dep(A,B,a,b=None):
     """A の次に B が駅 a を出るときに要る間隔。B が a で A に抜かれた直後（B が先に着いて止まっていて、A があとから着いて先に出る）なら H_PASS、それ以外の続行は H_DEP"""
     if a!=B.o and a!=A.o and B.stopped(a) and B.arr(a)<A.arr(a): return H_PASS
+    if HW_DIFF and b is not None and not same_speed(A,B,a,b): return min(HW_DIFF,H_DEP)
     return H_DEP
 class Train:
     def __init__(s,id,kind,o,d,dep,cars=4,label=None,note=""):
@@ -71,9 +81,9 @@ def conflicts_full(trains, extra_occ=None):
         L=sorted(L,key=lambda t:t.dep(a))
         for A,B in zip(L,L[1:]):
             gd=B.dep(a)-A.dep(a); ga=B.arr(b)-A.arr(b)
-            nd=need_dep(A,B,a)
-            if gd<nd or ga<H_ARR:
-                out.append(("seg",max(A.dep(a),B.dep(a)),A,B,a,b,max(nd-gd,H_ARR-ga)))
+            nd=need_dep(A,B,a,b); na=need_arr(A,B,a,b)
+            if gd<nd or ga<na:
+                out.append(("seg",max(A.dep(a),B.dep(a)),A,B,a,b,max(nd-gd,na-ga)))
     # 2 駅の在線
     occ={}
     for tr in trains:
@@ -141,9 +151,9 @@ def _seg_conf(g,L):
     L=sorted(L,key=lambda t:t.dep(a))
     for A,B in zip(L,L[1:]):
         gd=B.dep(a)-A.dep(a); ga=B.arr(b)-A.arr(b)
-        nd=need_dep(A,B,a)
-        if gd<nd or ga<H_ARR:
-            out.append(("seg",max(A.dep(a),B.dep(a)),A,B,a,b,max(nd-gd,H_ARR-ga)))
+        nd=need_dep(A,B,a,b); na=need_arr(A,B,a,b)
+        if gd<nd or ga<na:
+            out.append(("seg",max(A.dep(a),B.dep(a)),A,B,a,b,max(nd-gd,na-ga)))
     return out
 def _gak_conf(Hs,Ms):
     out=[]

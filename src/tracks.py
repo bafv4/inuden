@@ -102,7 +102,13 @@ def same_as_checker(trains, links, items):
     return a == b, len(a), len(b)
 # ---- 線の候補と、選びにくさ（1000 以上は「その線は使えない」＝問題として報告する）
 KPREF = {"快速": (1, 2, 3, 4), "急行": (2, 1, 3, 4), "各停": (3, 4, 2, 1), "回送": (4, 3, 2, 1)}
+# 入換の時刻が取れなかったとき、そのホームを次に使う列車に別の番線を使わせて割り当てをやり直す（2026-11-22。加速性能 3.3・60・100 の候補で、
+# 犬塚に着いた急行が引上線へ出る前に次の列車が同じ番線へ着き、出られる時刻がなくなったため）。(駅, 列車番号, 番線) の組を避ける
+AVOID = set()
 def options(it):
+    res = _options(it); X = it["key"][0]; no = getattr(it["t"], "no", None)
+    return [(p, c + (50 if (X, no, p) in AVOID else 0)) for p, c in res]
+def _options(it):
     key = it["key"]; X = key[0]; role = it["role"]; t = it["t"]
     if X == "学院前":
         inner = 2 if key[1] == "D" else 3; outer = 1 if key[1] == "D" else 4
@@ -146,7 +152,7 @@ def moves(it):
     if it["role"] in ("turn", "dep") and it["D"] is not None: out.append(("d", it["D"].dep(X)))
     return out
 class Result: pass
-def assign(trains, links=None, quiet=True):
+def assign(trains, links=None, quiet=True, _depth=0):
     for t in trains: t.compute()
     if links is None:
         links, _ = link_nl(trains)
@@ -334,18 +340,32 @@ def assign(trains, links=None, quiet=True):
         if X in ("犬塚", "就島", "新狛野"):
             return any(T_.dir == "U" and X in T_.times and T_.o != X and T_ is not A and T_ is not D and abs(T_.arr(X) - tm) < W for T_ in trains)
         return False
-    R.shunt = {}
+    R.shunt = {}; retry = set()
     for sd in sides:
         X, line, s_, e_, A, D = sd
         ia = next((i for i in items if i["side"] is sd and i["role"] == "arr"), None); idp = next((i for i in items if i["side"] is sd and i["role"] == "dep"), None)
         if ia is None or idp is None: continue
         nxt = min([j["s"] for j in items if j is not ia and j["key"][0] == X and j.get("p") == ia["p"] and j["s"] >= ia["s"]] + [1e18])
+        o0 = int(min(s_, A.arr(X) + 120))       # 2026-11-22：着いて2分で出てよい（判定は軒屋を3分で見ている。早く出るぶんには在線が短くなるだけ）
         t_out = next((t for t in range(int(s_), int(max(s_, min(s_ + 240, nxt - PAD))) + 1, 15) if not shunt_hit(X, "out", t, ia["p"], A, D)), None)
+        if t_out is None: t_out = next((t for t in range(o0, int(s_), 15) if t < nxt - PAD and not shunt_hit(X, "out", t, ia["p"], A, D)), None)     # 決まった時刻で出られないときだけ早める
         t_back = next((t for t in range(int(e_), int(max(e_, D.dep(X) - 150)) + 1, 15) if not shunt_hit(X, "back", t, idp["p"], A, D)), None)
-        if t_out is None: R.problems.append(("入換の交差", X, ia["p"], s_, [A, D], "出る")); t_out = s_
+        if t_back is None:      # 2026-11-22：決まった時刻より早めにも戻れる（そのあいだその番線を使う列車がないとき。4分前まで）
+            def free(t): return not any(j is not idp and j["key"][0] == X and j.get("p") == idp["p"] and j["s"] < e_ and j["e"] > t for j in items)
+            t_back = next((t for t in range(int(e_) - 15, int(e_) - 241, -15) if t > t_out + 60 and free(t) and not shunt_hit(X, "back", t, idp["p"], A, D)), None)
+        if t_out is None:
+            nj = [j for j in items if j is not ia and j["key"][0] == X and j.get("p") == ia["p"] and j["s"] >= ia["s"]]
+            if nj: retry.add((X, getattr(min(nj, key=lambda j: j["s"])["t"], "no", None), ia["p"]))
+            if _depth >= 1: retry.add((X, getattr(ia["t"], "no", None), ia["p"]))      # 次の列車の番線を替えても出られないときは、出る列車の番線も替える
+            R.problems.append(("入換の交差", X, ia["p"], s_, [A, D], "出る")); t_out = s_
         if t_back is None: R.problems.append(("入換の交差", X, idp["p"], e_, [A, D], "戻る")); t_back = e_
         if t_back < t_out + 60: t_back = max(t_back, t_out)           # 出てすぐ戻る形（外にいる時間がほとんどない）
         R.shunt[id(sd)] = (t_out, t_back)
+    if retry - AVOID and _depth < 4:          # 次の列車の番線を替えてやり直す
+        AVOID.update(retry); R2 = assign(trains, links, quiet, _depth + 1)
+        if _depth == 0: AVOID.clear()
+        return R2
+    if _depth == 0: AVOID.clear()
     R.sides = [(sd[0], side_fixed[id(sd)] - 1 if id(sd) in side_fixed else sd[1]) + R.shunt.get(id(sd), sd[2:4]) + sd[4:] for sd in sides]
     for X, line, s, e, A, D in R.sides:
         nm = SIDENAME.get(X, "留置線") + (str(line) if line and X not in ("就島", "新狛野") else "")

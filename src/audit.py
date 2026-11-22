@@ -15,7 +15,7 @@ PKF = sys.argv[1]; SRC = sys.argv[2] if len(sys.argv) > 2 else "day_final.pkl"
 sys.argv = [sys.argv[0], PKF]
 from morning_run import *
 import net
-from sched import RANK, H_DEP, H_ARR, H_PASS, SPAD, need_dep
+from sched import RANK, H_DEP, H_ARR, H_PASS, SPAD, need_dep, need_arr
 tr = pickle.load(open(SRC, "rb"))[0]
 for t in tr:
     if getattr(t, "slow", None) is None: t.slow = {}
@@ -179,7 +179,7 @@ for (a, b), L in segs.items():
             if B.dep(a) - A.dep(a) > 3600: break
             if B.arr(b) < A.arr(b): flip.append((a, b, A, B))
         if i + 1 < len(L):
-            B = L[i + 1]; g = min(B.dep(a) - A.dep(a) - need_dep(A, B, a), B.arr(b) - A.arr(b) - H_ARR)      # 基準（続行90秒、待避のあとの発車は30秒）に対する不足
+            B = L[i + 1]; g = min(B.dep(a) - A.dep(a) - need_dep(A, B, a, b), B.arr(b) - A.arr(b) - need_arr(A, B, a, b))      # 基準（続行90秒、待避のあとの発車は30秒）に対する不足
             if g < 0 and not single(a, b): close.append((a, b, A, B, g))
 bad["駅間で順序が入れ替わる"] = len(flip); ex["駅間で順序が入れ替わる"] = [(a + "→" + b, A, B) for a, b, A, B in flip]
 bad["続行の間隔が90秒未満（複線）"] = len(close); ex["続行の間隔が90秒未満（複線）"] = [(a + "→" + b, A, B) for a, b, A, B, g in close]
