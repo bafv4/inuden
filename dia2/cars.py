@@ -9,6 +9,7 @@
 ・帳簿：駅ごとに、切り離した車両（＋）とつないだ車両（−）を時刻順に数え、朝に要る両数・夜に残る両数・昼にいちばん多く置く両数を出す。
 """
 import os, sys, argparse
+from collections import defaultdict
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from config import Config, hms
 from rules import Checker
@@ -117,7 +118,26 @@ def ledger(cfg, chs, cars):
                     tm = prev.arr(x) if pc > c[0] else t.dep(x)
                     ev.setdefault(x, []).append((tm, pc - c[0], t, "切り離し" if pc > c[0] else "増結"))
             prev = t
-        morning.setdefault(ch[0].o, []).append(cars[id(ch[0])][0]); night.setdefault(ch[-1].d, []).append(cars[id(ch[-1])][-1])
+    # 運用の始まり（置いてある車両から出る）と終わり（着いて置く）。増結・切り離しのできる駅では、夜を越す編成（night_from より後に着き、
+    # 翌朝 morning_until より前に出る。着いた順に組む）だけを編成のまま数え、ほかは車両として、実際の時刻で出し入れする（2026-11-23 本人「帳簿をまとめる」）
+    cc = cfg.raw["cars"]; at = set(cc["change_at"]) | set(cfg.raw.get("ops", {}).get("depots", []))
+    nf = hms(cc.get("night_from", "20:00")); mu = hms(cc.get("morning_until", "9:00"))
+    ends = defaultdict(list); starts = defaultdict(list)
+    for ch in chs: starts[ch[0].o].append(ch[0]); ends[ch[-1].d].append(ch[-1])
+    for X in set(ends) | set(starts):
+        E = sorted(ends[X], key=lambda t: t.arr(X)); S = sorted(starts[X], key=lambda t: t.dep(X))
+        if X not in at:
+            for t in E: night.setdefault(X, []).append(cars[id(t)][-1])
+            for t in S: morning.setdefault(X, []).append(cars[id(t)][0])
+            continue
+        ne = [t for t in E if t.arr(X) >= nf]; ms = [t for t in S if t.dep(X) < mu]; n = min(len(ne), len(ms))
+        keepE = ne[len(ne) - n:] if n else []; keepS = ms[:n]
+        for t in keepE: night.setdefault(X, []).append(cars[id(t)][-1])
+        for t in keepS: morning.setdefault(X, []).append(cars[id(t)][0])
+        for t in E:
+            if t not in keepE: ev.setdefault(X, []).append((t.arr(X), cars[id(t)][-1], t, "置く"))
+        for t in S:
+            if t not in keepS: ev.setdefault(X, []).append((t.dep(X), -cars[id(t)][0], t, "出す"))
     return ev, morning, night
 
 
@@ -161,26 +181,50 @@ if __name__ == "__main__" and not (len(sys.argv) > 1 and sys.argv[1] in ("plan",
 
 
 # ---- 車両だけの回送（切り離した車両を車庫へ・増結の前に車庫から）
-def car_moves(cfg, chs, cars, log):
+def siding_use(cfg, trains):
+    """駅ごとに、編成が留置線などを使う区間 (始め, 終わり, 両数)：折返しのあいだに外へ出る編成と、夜を越す編成のうちホーム（layout の night）に入りきらないもの"""
+    import bansen as B
+    B._CFG = cfg; items = B.items_of(cfg, trains, Checker(cfg).link(trains)); stays, _ = B.stays_of(items)
+    use = defaultdict(list); DAY = 86400
+    for it in items:
+        sd = it.get("side")
+        if isinstance(sd, dict) and it["role"] == "arr": use[sd["X"]].append((sd["out"], sd["back"], (sd["A"].cars or [8])[-1]))
+    for X in {z["X"] for z in stays}:
+        Z = sorted([z for z in stays if z["X"] == X and z["wrap"]], key=lambda z: -((z["ia"]["A"].cars or [8])[-1]))
+        nt = len(B.St(cfg, X).L.get("night", []))
+        for z in Z[nt:]:            # 長い編成からホームに入れ、残りは留置線など
+            c = (z["ia"]["A"].cars or [8])[-1]; s0 = z["ia"]["e"]; e0 = z["idp"]["s"]
+            use[X].append((s0, DAY + 7200, c)); use[X].append((0, e0, c))
+    return use
+
+
+def car_moves(cfg, chs, cars, log, trains=None):
     cc = cfg.raw["cars"]; oc = cfg.raw["ops"]; depots = set(oc["depots"]); keep = cc.get("keep", {})
     route = {k: [x for x in v.split(",")] for k, v in oc["route"].items()}
     ev, morning, night = ledger(cfg, chs, cars)
-    gather = cc.get("gather", 1800); work = cc.get("work", 300); mx = max(cc["choices"])
+    gather = cc.get("gather", 1800); work = cc.get("work", 300); mx = max(cc["choices"]); W = cc.get("window", 1200)
+    use = siding_use(cfg, trains) if (trains is not None and cc.get("dynamic_keep", True)) else {}
     moves = []                     # (駅, 向き "out"（車庫へ）/"in"（車庫から）, 両数, 基準の時刻)
     for X, L in ev.items():
         if X in depots: continue
-        L = sorted(L, key=lambda z: z[0]); cap = keep.get(X, 0); pend = None
+        S_ = cfg.st(X); full = S_.get("sidings", 0) * S_.get("siding_cars", 8)
+        def capat(t0, t1=None):     # その時刻（から t1 まで）に切り離した車両を置ける両数：keep と、留置線などから編成が使うぶんを引いた残りの小さいほう
+            t1 = t0 if t1 is None else t1
+            ts = [t0] + [z[0] for z in use.get(X, []) if t0 < z[0] <= t1]
+            return min(min(keep.get(X, 0), full - sum(c for a_, b_, c in use.get(X, []) if a_ <= t < b_)) for t in ts)
+        L = sorted(L, key=lambda z: z[0]); pend = None
         c = 0; low = 0
         for tm, d, t, w in L: c += d; low = min(low, c)
-        s0 = min(cap, -low); s = s0          # 前の晩から置いておく車両（置ける両数まで）。朝の増結はまずここから
+        s0 = max(0, min(capat(0), -low)); s = s0          # 前の晩から置いておく車両（置ける両数まで）。朝の増結はまずここから
         for tm, d, t, w in L:
+            cap = max(0, capat(tm, tm + work + W))            # 回送が出るまでのあいだも数える
             if d > 0:              # 切り離し：置ける数を超えたら車庫へ
                 s += d
                 while s > cap:
                     n = min(s - cap, mx)
                     if pend and pend[0] == "out" and tm - pend[2] <= gather and pend[1] + n <= mx: pend[1] += n; pend[3] = tm
                     else:
-                        if pend: moves.append((X, pend[0], pend[1], pend[3]))
+                        if pend: moves.append((X, pend[0], pend[1], pend[3], pend[2]))
                         pend = ["out", n, tm, tm]
                     s -= n
             else:                  # 増結：置いてある車両が足りなければ車庫から
@@ -188,9 +232,9 @@ def car_moves(cfg, chs, cars, log):
                 n = -d - s; s = 0
                 if pend and pend[0] == "in" and tm - pend[2] <= gather and pend[1] + n <= mx: pend[1] += n
                 else:
-                    if pend: moves.append((X, pend[0], pend[1], pend[3]))
+                    if pend: moves.append((X, pend[0], pend[1], pend[3], pend[2]))
                     pend = ["in", n, tm, tm]
-        if pend: moves.append((X, pend[0], pend[1], pend[3]))
+        if pend: moves.append((X, pend[0], pend[1], pend[3], pend[2]))
         # 夜：その駅に残る車両（置いた車両＋夜を越す編成）と、翌朝に要る車両（前の晩から置く s0＋朝に出る編成）の差を、夜のうちに車庫と運ぶ
         diff = (s - s0) + sum(night.get(X, [])) - sum(morning.get(X, []))
         while diff:
@@ -204,7 +248,7 @@ def car_moves(cfg, chs, cars, log):
             moves.append((X, "out" if diff > 0 else "in", n, 25.5 * 3600 if diff > 0 else 4.5 * 3600)); diff -= n if diff > 0 else -n
     # 車庫どうしの両数の過不足：1日のうちに車庫へ入る両数と出る両数の差を、夜に余る車庫から足りない車庫へ
     bal = {D: 0 for D in depots}
-    for X, dr, n, tm in moves:
+    for X, dr, n, tm, *_ in moves:
         if X in route: bal[route[X][-1]] += n if dr == "out" else -n
     for X, L in ev.items():
         if X in depots: bal[X] += sum(d for _, d, _, _ in L)
@@ -221,7 +265,8 @@ def car_moves(cfg, chs, cars, log):
     for a_, b_, n in dmoves:
         k = kaisou(cfg, RT, a_, b_, 25.5 * 3600); k.note = "車両回送"; k.cars = [n]; k.tag = f"車両回送{a_}→{b_}"
         out.append(([k], "after", 25.5 * 3600, 3600)); log.append(f"車両回送：{a_}・{b_} {n}両（車庫どうし・夜）")
-    for X, dr, n, tm in moves:
+    for X, dr, n, tm, *rest in moves:
+        tf = rest[0] if rest else None
         if X not in route: log.append(f"注意：{X} の車両 {n} 両の行き先（車庫）が [ops].route にない"); continue
         path = [X] + route[X] if dr == "out" else list(reversed([X] + route[X]))
         legs_ = []; t0 = tm + work if dr == "out" else 0
@@ -233,6 +278,7 @@ def car_moves(cfg, chs, cars, log):
         tt = t0
         for a_, b_ in zip(path, path[1:]):
             k = kaisou(cfg, RT, a_, b_, tt); k.note = "車両回送"; k.cars = [n]; k.tag = f"車両回送{a_}→{b_}"
+            if not legs_ and dr == "out" and tf is not None and cc.get("wait_on_platform", True): k.tag += f"@{int(tf)}"   # 切り離した車両は、回送が出るまで切り離したホームで待つ（留置線に入れない）
             if legs_: k.src = legs_[-1]
             legs_.append(k); tt = k.arr(b_) + cfg.st(b_)["min_turn"]
         out.append((legs_, "after" if dr == "out" else "before", tm, cc.get("window", 1200)))
@@ -257,7 +303,7 @@ def run_plan():
     chs, cars, bad = run(cfg, tr)
     if bad: print("両数が決まらない運用がある"); sys.exit(1)
     for t in tr: t.cars = cars[id(t)]
-    log = []; new = car_moves(cfg, chs, cars, log)
+    log = []; new = car_moves(cfg, chs, cars, log, tr)
     for x in log: print("  ", x)
     out = unyo.place(cfg, RT, tr, new, a, log)
     if out is None: print(log[-1]); sys.exit(1)

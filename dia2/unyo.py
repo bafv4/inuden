@@ -27,6 +27,11 @@ def ledger(cfg, trains):
         for tm, d, t in L:
             s += d; low = min(low, s); high = max(high, s); hist.append((tm, s, d, t))
         st = cfg.st(X); cap = st.get("sidings", 0) + st.get("night_platforms", 0)
+        # 夜は、切り離した車両を置く留置線（[cars].keep の両数ぶんの線。[ops].night_reserve で駅ごとに上書き）を空けておく（2026-11-23 本人「夜は車庫へ寄せる」）
+        keep = cfg.raw.get("cars", {}).get("keep", {}).get(X, 0); sc = st.get("siding_cars", 8)
+        nr = cfg.raw.get("ops", {}).get("night_reserve")      # 試した結果（day_bansen3）かえって悪くなったので、既定では空けない。{"秋田台" = 1, …} か "keep"（keep の両数ぶん）で空ける
+        if nr == "keep": cap -= -(-keep // sc)
+        elif isinstance(nr, dict): cap -= nr.get(X, 0)
         out[X] = {"朝に要る": -low, "夜に残る": s - low, "日中の最多": high - low, "置ける数": cap, "hist": [(tm, s - low, d, t) for tm, s, d, t in hist]}
     return out, links
 
