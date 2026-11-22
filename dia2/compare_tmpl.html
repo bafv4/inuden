@@ -294,7 +294,7 @@ function segDist(px,py,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let u=
 function closePop(){if(pop){pop.remove();pop=null;}}
 function showPop(pane,t,x,y){
   closePop();pop=document.createElement('div');pop.className='pop';
-  const rows=t.rows.map(r=>{const stop=r[3];const tm=stop?`${r[1]!=null&&r[0]!==t.o?fmtP(r[1]):''}${r[1]!=null&&r[2]!=null&&r[0]!==t.o?' → ':''}${r[2]!=null?fmtP(r[2]):''}`:'レ';return `<tr class="${stop?'':'pass'}"><td>${r[0]}</td><td>${tm}</td><td>${r[4]?`<span class="wait">+${ms(r[4])}</span>`:''}</td></tr>`}).join('');
+  const rows=t.rows.map(r=>{const stop=r[3];const tm=stop?`${r[1]!=null&&r[0]!==t.o?fmtP(r[1]):''}${r[1]!=null&&r[2]!=null&&r[0]!==t.o?' → ':''}${r[2]!=null?fmtP(r[2]):''}`:'レ';return `<tr class="${stop?'':'pass'}"><td>${r[0]}</td><td>${tm}</td><td>${r[6]?r[6]+'番線':''}</td><td>${r[4]?`<span class="wait">+${ms(r[4])}</span>`:''}</td></tr>`}).join('');
   pop.innerHTML=`<button class="close" type="button" aria-label="閉じる">×</button><h4><span class="chip" style="--c:var(${KC[t.kind]})">${t.kind}</span> ${t.d}行${t.cars?`　${t.cars.length>1&&t.cars[0]!==t.cars[1]?t.cars.join('→')+'両（新狛野で分割・併合）':t.cars[0]+'両'}`:''}${t.kai?'（車両だけ）':''}</h4><div class="small">${t.o} ${fmtP(t.rows[0][2])}発${t.note?'・'+t.note:''}</div><div class="scroll"><table>${rows}</table></div>`;
   pane.appendChild(pop);
   const pw=300;let left=x+pane.scrollLeft+12;if(left+pw>pane.scrollLeft+pane.clientWidth)left=x+pane.scrollLeft-pw-12;

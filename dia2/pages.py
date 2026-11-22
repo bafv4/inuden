@@ -27,6 +27,7 @@ def load(folder):
     if os.path.exists(os.path.join(folder, "day.json")):       # 終日のダイヤ（dayplan.py・rush.py の出力）
         from dayplan import load_day
         cfg, rt, trains, meta = load_day(folder); pt = Pattern(cfg, rt); sv = cfg.raw["service"]
+        for i, t in enumerate(trains): t.no = i          # day.json の並び（bansen.json の番号）
         main_of = {s["kind"]: i for i, s in enumerate(sv) if "connect" not in s}
         svc = {}
         for t in trains:
@@ -64,13 +65,13 @@ def line_map(cfg, t):
     return m
 
 
-def rows(t):
-    out = []
+def rows(t, trk=None):
+    out = []; trk = trk or {}
     for x in t.route:
         a, d, stp = t.times[x]
-        if x == t.o: out.append([x, None, d, 1, t.shift, 0])
-        elif x == t.d: out.append([x, a, None, 1, 0, 0])
-        else: out.append([x, a, d, 1 if stp else 0, t.holds.get(x, 0), 0])
+        if x == t.o: out.append([x, None, d, 1, t.shift, 0, trk.get(x)])
+        elif x == t.d: out.append([x, a, None, 1, 0, 0, trk.get(x)])
+        else: out.append([x, a, d, 1 if stp else 0, t.holds.get(x, 0), 0, trk.get(x)])
     return out
 
 
@@ -128,9 +129,13 @@ def pattern(label, folder):
         k = f"{svc[t.tag]}{t.dir}"; v = round(t.dep(x)) % 900
         off[k] = min(off.get(k, v), v)
     trains = []
+    bj = os.path.join(folder, "bansen.json"); TRK = {}       # 番線（bansen.py の結果があれば）
+    if os.path.exists(bj):
+        B = json.load(open(bj, encoding="utf-8"))["番線"]
+        TRK = {id(t): B.get(str(t.no), {}) for t in tr}
     for i, t in enumerate(sorted(tr, key=lambda t: t.dep(t.o))):
         if t.dep(t.o) > DW[1] or t.arr(t.d) < DW[0]: continue
-        trains.append({"id": f"t{i}", "kind": t.kind, "o": t.o, "d": t.d, "dir": t.dir, "note": notes[id(t)], "line": line_map(cfg, t), "rows": rows(t), "cars": t.cars, "kai": t.note == "車両回送"})
+        trains.append({"id": f"t{i}", "kind": t.kind, "o": t.o, "d": t.d, "dir": t.dir, "note": notes[id(t)], "line": line_map(cfg, t), "rows": rows(t, TRK.get(id(t))), "cars": t.cars, "kai": t.note == "車両回送"})
     return {"label": label, "file": f"{os.path.relpath(folder).replace(os.sep, '/')}（{cfn}）", "how": pj.get("作り方", ""), "state": pj.get("状態", ""),
             "off": off, "m": m, "n": len(hour), "ev": ev, "gap": gap, "waits": waits, "ov": ov, "xf": xf, "trains": trains,
             "score": cfg.raw["score"], "even": cfg.raw.get("build", {}).get("even", []), "nohold": {k: v for k, v in cfg.policy.items() if k.startswith("no_hold")}}
