@@ -79,7 +79,9 @@ class Config:
         return ib > ia
 
     # ---- 停車
-    def dwell(self, s):
+    def dwell(self, s, kind=None):
+        k = self.raw.get("dwell_kind", {})
+        if kind in k: return k[kind]
         d = self.raw["dwell"]
         return d.get(s, d["default"])
 

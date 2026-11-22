@@ -69,5 +69,5 @@ class Runtime:
             for k, p in zip(range(i + 1, j), ps): T[k] = (dep + p, dep + p, False)
             arr = dep + tot
             if j == len(route) - 1: T[j] = (arr, None, True)
-            else: T[j] = (arr, arr + self.cfg.dwell(route[j]) + holds.get(route[j], 0), True)
+            else: T[j] = (arr, arr + self.cfg.dwell(route[j], kind) + holds.get(route[j], 0), True)
         return T

@@ -6,6 +6,10 @@ src/sched.py の conflicts_full・ops.py の link／turn_occ／cross_conf・morn
   occ    駅のホームの線の数
   single 単線区間に2本
   cross  2面4線の駅で下り側から上りへ折り返す出発と、本線の列車の交差
+terminal_conflicts（2026-11-22 に足した。これまでの判定にはなかったもの）：
+  throat 終点の入口：出発のあと throat 秒以内に別の列車が着く
+  gap    始発駅の発車・終着駅の到着の間隔が [terminal_gap] より短い
+policy_violations：本人の方針（[policy]）と例外の待ち（[[exception]]）を、列車の停車延長・繰り下げで確かめる
 """
 
 
@@ -48,17 +52,28 @@ class Checker:
         return (x, dir, g) if g else (x, dir)
 
     # ---- 折返しの対応づけ（着いた編成を、そのあと min_turn 以上たって出る列車へ、着いた順に）
+    def turn_group(self, t):
+        """折返しの相手を探す組。設定の系統に turn_self があれば、その系統（列車の note ＝「接続<系統の番号>」）だけで組む"""
+        nt = t.note or ""
+        if nt.startswith("接続"):
+            i = int(nt[2:]); sv = self.cfg.raw["service"]
+            if i < len(sv) and sv[i].get("turn_self"): return nt
+        return ""
+
     def link(self, trains):
         keep = [t for t in trains if not t.nolink]
+        excl = self.cfg.rules.get("named_links", "fifo") == "exclusive"     # exclusive：相手を名指しした列車・名指しされた到着は、着いた順の組み合わせに使わない（dia2 の運用）。fifo：これまでの判定と同じ
+        named = {id(t.src) for t in trains if t.src is not None} if excl else set()
         links = {}
         for X in sorted({t.o for t in keep} | {t.d for t in keep}):
             mt = self.cfg.st(X)["min_turn"]
-            arrs = sorted([t for t in keep if t.d == X], key=lambda t: t.arr(X))
-            deps = sorted([t for t in keep if t.o == X], key=lambda t: t.dep(X))
-            pool = []; ai = 0
-            for D in deps:
-                while ai < len(arrs) and arrs[ai].arr(X) + mt <= D.dep(X): pool.append(arrs[ai]); ai += 1
-                links[D] = pool.pop(0) if pool else None
+            for grp in {self.turn_group(t) for t in keep if X in (t.o, t.d)}:     # turn_self の系統は、同じ系統どうしだけで折り返す
+                arrs = sorted([t for t in keep if t.d == X and self.turn_group(t) == grp and id(t) not in named], key=lambda t: t.arr(X))
+                deps = sorted([t for t in keep if t.o == X and self.turn_group(t) == grp and (t.src is None or not excl)], key=lambda t: t.dep(X))
+                pool = []; ai = 0
+                for D in deps:
+                    while ai < len(arrs) and arrs[ai].arr(X) + mt <= D.dep(X): pool.append(arrs[ai]); ai += 1
+                    links[D] = pool.pop(0) if pool else None
         for t in trains:
             if t.src is not None: links[t] = t.src
         return links
@@ -165,4 +180,77 @@ class Checker:
                 tt = T.arr(X) if T.dir == "D" else T.dep(X)
                 if abs(tt - t0) < self.xwin: out.append(("cross", t0, X, [D, T]))
         out.sort(key=lambda c: c[1])
+        return out
+
+    # ---- 終点の入口・始発と終着の間隔（これまでの判定にはなかった。番線を見ない安全側の見方）
+    def terminal_conflicts(self, trains):
+        out = []; gaps = self.cfg.raw.get("terminal_gap", {})
+        for X in sorted({t.o for t in trains} | {t.d for t in trains}):
+            g = gaps.get(X, gaps.get("default", 0)); th = self.cfg.st(X).get("throat", 0)
+            for kd, L in (("発", sorted(((t.dep(X), t) for t in trains if t.o == X), key=lambda z: z[0])), ("着", sorted(((t.arr(X), t) for t in trains if t.d == X), key=lambda z: z[0]))):
+                for (a, A), (b, B) in zip(L, L[1:]):
+                    if self.cfg.raw.get("ops", {}).get("kaisou_no_gap") and "回送" in (A.kind, B.kind): continue      # 回送には始発・終着の間隔を当てない（入口の交差は見る）
+                    if b - a < g: out.append(("gap", b, X, [A, B]))
+            if th:
+                for A in trains:
+                    if A.d != X: continue
+                    for D in trains:
+                        if D.o == X and D is not A and 0 <= A.arr(X) - D.dep(X) < th: out.append(("throat", A.arr(X), X, [D, A]))
+        out.sort(key=lambda c: c[1]); return out
+
+    # ---- 待避（抜く列車 A, 抜かれる列車 B, 駅, 乗り換えができるか）
+    @staticmethod
+    def overtakes(trains):
+        out = []; by = {}
+        for t in trains: by.setdefault(t.dir, []).append(t)
+        for L in by.values():
+            for B in L:
+                for x in B.route[1:-1]:
+                    if not B.stopped(x): continue
+                    for A in L:
+                        if A is B or x not in A._i or x in (A.o, A.d): continue
+                        if B.arr(x) < A.arr(x) and A.dep(x) < B.dep(x): out.append((A, B, x, A.stopped(x)))
+        return out
+
+    # ---- 本人の方針と例外の待ち
+    def exception_for(self, t, x):
+        """列車 t の駅 x に当たる例外の待ち（秒）。なければ None"""
+        for e in self.cfg.exceptions():
+            if e.get("station") != x: continue
+            if "kind" in e and e["kind"] != t.kind: continue
+            if "dir" in e and {"上り": "U", "下り": "D"}.get(e["dir"], e["dir"]) != t.dir: continue
+            if "origin" in e and e["origin"] != t.o: continue
+            if "dest" in e and e["dest"] != t.d: continue
+            dp = t.dep(t.o) - (t.holds.get(t.o, 0))
+            if "from" in e and dp < e["from"]: continue
+            if "to" in e and dp > e["to"]: continue
+            return e["hold"]
+        return None
+
+    def work_for(self, t, x):
+        """分割・併合の作業の時間（秒）：直通の列車の両数が split_at で変わるとき、停車延長のうちこのぶんは方針の上限に数えない"""
+        cc = self.cfg.raw.get("cars", {})
+        if not cc or not t.cars or len(t.cars) != 2 or t.cars[0] == t.cars[1] or x != cc.get("split_at"): return 0
+        return cc.get("cut_sec", 60) if t.cars[0] > t.cars[1] else cc.get("join_sec", 120)
+
+    def policy_violations(self, trains):
+        pol = self.cfg.policy; out = []
+        exp = set(self.cfg.raw["kinds"]["order"][:-1])      # 優等（各停より上）
+        for t in trains:
+            for x, h in t.holds.items():
+                if x in (t.o, t.d) or not h: continue
+                h -= self.work_for(t, x)
+                if h <= 0: continue
+                ex = self.exception_for(t, x)
+                if ex is not None and h <= ex: continue
+                if t.kind in exp and h > pol.get("express_hold_max", 1e9): out.append(("優等の停車延長", t, x, h))
+                if t.kind == "急行" and pol.get({"U": "no_hold_express_up", "D": "no_hold_express_down"}[t.dir]) and ex is None: out.append((("上り" if t.dir == "U" else "下り") + "の急行の途中の待ち", t, x, h))
+                if t.kind == "各停" and h > pol.get("local_hold_max", 1e9): out.append(("各停の停車延長", t, x, h))
+            if t.shift > pol.get("origin_shift_max", 1e9): out.append(("発車の繰り下げ", t, t.o, t.shift))
+            for x in t.route[1:-1]:
+                ex = self.exception_for(t, x)
+                if ex is not None and t.holds.get(x, 0) < ex: out.append(("例外の待ちが足りない", t, x, t.holds.get(x, 0)))
+        if pol.get("no_same_kind_overtake"):
+            for A, B, x, _ in self.overtakes(trains):
+                if A.kind == B.kind and A.kind != "回送": out.append(("同じ種別の追い越し", B, x, A))
         return out

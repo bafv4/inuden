@@ -17,7 +17,7 @@ from config import Config
 from rules import Checker
 from train import Train
 
-cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW
+cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW; cfg.rules["named_links"] = "fifo"   # これまでの判定と同じ組み合わせ方
 ck = Checker(cfg)
 
 def old_conf(tr, stored):
