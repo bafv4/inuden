@@ -172,8 +172,10 @@ class Checker:
         # 4 2面4線の駅で下り側から上りへ折り返す出発と、本線の列車
         for D, A in links.items():
             X = D.o
-            if not self.cfg.st(X)["turn"].get("cross_up"): continue
-            if A is None or D.dep(X) - A.arr(X) > self.long or D.dir != "U": continue
+            tn = self.cfg.st(X)["turn"]
+            if not tn.get("cross_up") or D.dir != "U": continue
+            short = A is not None and D.dep(X) - A.arr(X) <= self.long
+            if not short and not tn.get("cross_siding"): continue      # cross_siding：留置線が下り側にある駅（秋田台）は、留置線・夜の置き場から出る上りも下り側から渡る
             t0 = D.dep(X)
             for T in trains:
                 if T is D or T is A or X not in T._i or T.o == X or T.d == X: continue

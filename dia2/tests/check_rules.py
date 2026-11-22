@@ -17,7 +17,7 @@ from config import Config
 from rules import Checker
 from train import Train
 
-cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW; cfg.rules["named_links"] = "fifo"   # これまでの判定と同じ組み合わせ方
+cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW; cfg.rules["named_links"] = "fifo"; cfg.st("秋田台")["turn"].pop("cross_siding", None); cfg.st("新犬村")["turn"] = dict(cfg.raw["station_default"]["turn"])   # これまでの判定と同じ組み合わせ方・渡りの見方
 ck = Checker(cfg)
 
 def old_conf(tr, stored):

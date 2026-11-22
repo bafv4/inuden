@@ -49,7 +49,7 @@ class Rush(Pattern):
             c = Cls(cfg, rt, t.dir, t.kind, t.o, t.d, i, t.note); c.svc = None; c.tr = t
             d0 = int(round(t.dep(t.o) / U)); assert abs(d0 * U - t.dep(t.o)) < 1e-6
             if spec is not None and id(t) in free:
-                sp = spec[id(t)]; c.fixed = False; c.nom = None; c.lo, c.hi = int(sp["lo"] // U), int(sp["hi"] // U); c.D = m.iv(c.lo, c.hi, "D"); holds_var(c)
+                sp = spec[id(t)]; c.fixed = False; c.nom = int(sp["nom"] // U) if "nom" in sp else None; c.lo, c.hi = int(sp["lo"] // U), int(sp["hi"] // U); c.D = m.iv(c.lo, c.hi, "D"); holds_var(c)
                 for x, sec in sp.get("min_hold", {}).items():      # 作業の時間など：その駅の停車延長はこれ以上（上限も同じだけ上げる）
                     c.hold[x] = m.iv(int(sec // U), int(sec // U) + lim(c.kind), "h")
                 for x in list(c.hold):
@@ -115,7 +115,10 @@ class Rush(Pattern):
             X = D.o; st = self.cfg.st(X); tn = st["turn"]
             if X in skip_at: continue
             dD = self._ev(D, c_of, X, False)
-            if A is None: add(X, D.dir, dD - tn["first_before"], dD + self.pad); continue
+            if A is None:
+                add(X, D.dir, dD - tn["first_before"], dD + self.pad)
+                if tn.get("cross_siding") and D.dir == "U" and not c_of[id(D)].fixed: self._cross(m, C, X, dD, None)
+                continue
             aA = self._ev(A, c_of, X, True)
             movable = any(involved(t) and not c_of[id(t)].fixed for t in (D, A))
             sid = st.get("sidings", 0)
@@ -138,6 +141,7 @@ class Rush(Pattern):
             add(X, A.dir, aA, dD + self.pad, bs)
             add(X, A.dir, aA, aA + tn["out_after"], bl); add(X, D.dir, dD - tn["back_before"], dD + self.pad, bl)
             if sid: m.cum_add((X, "留置", ""), aA + tn["out_after"], dD - tn["back_before"], bl)
+            if tn.get("cross_siding") and D.dir == "U": self._cross(m, C, X, dD, bl)
             if tn.get("cross_up") and D.dir == "U":
                 for c in C:
                     if not c.through(X): continue
@@ -155,6 +159,13 @@ class Rush(Pattern):
                 X = c.o
                 if X in skip_at: continue
                 tn = self.cfg.st(X)["turn"]; add(X, c.dir, c.dep(X) - tn["first_before"], c.dep(X) + self.pad)
+
+    def _cross(self, m, C, X, dD, enf):
+        """下り側のホームから上り線へ渡って出る列車（時刻 dD）と、駅を通る列車の間を cross_window 秒あける"""
+        for c in C:
+            if not c.through(X): continue
+            tt = c.arr(X) if c.dir == "D" else c.dep(X)
+            k = m.k(); m.rng(tt - dD + m.per(k), self.xwin, self.H - self.xwin, enf=[enf] if enf is not None else None)
 
     def _rush_terminals(self, m, C):
         gaps = self.cfg.raw.get("terminal_gap", {}); H = self.H; ev = {}
