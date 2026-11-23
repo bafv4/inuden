@@ -2,10 +2,10 @@
 （2026-11-23 本人「今GitHub Pagesに公開しているHTMLと同じ形のものを出力できるようにしてください」）。
 使い方（犬電 のフォルダで）: python dia2/publish.py 1日のフォルダ（bansen.py の出力） [出力フォルダ（既定 dia2/out/pages）] [--config 設定]
 ・画面は page/ のひな形（page_tmpl.html・board_tmpl.html）と LED の字の表（page/ledfont16.txt・ledfont24.txt）をそのまま使う。
-  データの形は src/export.py・src/board.py・src/unyo.py と同じにして、dia2 の列車・運用のつながり・両数・番線（bansen.json）から作る。
+  データの形は前の src/export.py・src/board.py・src/unyo.py（2026-11-23 に片付けた。git の 2e69de0 まで入っている）と同じにして、dia2 の列車・運用のつながり・両数・番線（bansen.json）から作る。
 ・旅客案内の列車（dayplan.passenger_view：途中の駅まで各駅に止める列車は各停と元の種別の2本）で、列車番号・時刻・発車標を作る。
   運用表は運用上の列車（1本）で、列車番号は分けた2本の番号を「・」でつなぐ。
-・列車番号の付け方は src/trainno.py と同じ（系統の千の位：1 快速 奥雲温泉発着・2 快速 ほか・3 急行 ほか・4 急行 蓮木市発着・
+・列車番号の付け方は前の src/trainno.py と同じ（系統の千の位：1 快速 奥雲温泉発着・2 快速 ほか・3 急行 ほか・4 急行 蓮木市発着・
   5 各停・6 各停 高島発着・7 蓮木線内・8 奥雲線内・9 回送。下りは奇数・上りは偶数。増発は下3桁 501〜）。
 ・出力フォルダには index.html と route.html（停車駅のご案内）も page/ から写し、公開するのと同じ5つのページをそろえる。
   公開しているページを差し替えるときは、出力フォルダを page/ にする（それから commit・push すると .github/workflows/pages.yml が出す）。
@@ -189,7 +189,7 @@ BOUNDS = ["上り 軒屋方面", "上り 学院前・軒屋方面", "下り 犬�
 
 
 def board(day, out):
-    sys.path.insert(0, os.path.join(ROOT, "src")); import ledfont          # 字の表を読むだけ（src は書き換えない）
+    import ledfont          # 字の表を読むだけ（作り直すのは ledfont.py を直接動かしたとき）
     BI = {n: i for i, n in enumerate(BOUNDS)}
     ST = day.MN + [s for s in day.HN if s != "学院前"]
     _MN = day.MN; _HN = [s for s in day.HN if s != "学院前"]
@@ -613,8 +613,7 @@ def unyo_page(day, out):
     notes.append("夜の置き場所は、" + ("置ける数を超える駅があります（" + "・".join(night_over) + "）。" if night_over else "どの駅も置ける数に収まります。") + "ただし、切り離して置いてある編成を、着いた列車と同じ線に縦に並べて1線8両まで詰める前提です" + (f"（{'・'.join(full)}は空きがありません）" if full else "") + "。")
     if over: notes.append(f"車庫に入らない日が目標（{LIM}日）より長く続くところが{len(over)}か所残ります（下の順序の表で色をつけた行）。")
     notes += insp_notes
-    src_css = open(os.path.join(ROOT, "src", "unyo.py"), encoding="utf-8").read()
-    css = src_css[src_css.index('css = """') + 9: src_css.index('"""', src_css.index('css = """') + 9)]       # 見た目は src/unyo.py と同じ
+    css = open(os.path.join(HERE, "unyo.css"), encoding="utf-8").read()       # 見た目は前の src/unyo.py と同じ（2026-11-23 に dia2/unyo.css へ移した）
     n_rev = sum(1 for t in day.pv if t.kind != "回送"); n_kai = sum(1 for t in tr if t.kind == "回送")
     page = f"""<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>犬電 車両運用表</title><style>{css}</style></head><body><main>

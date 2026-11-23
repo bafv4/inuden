@@ -1,7 +1,7 @@
 """日中パターンを解いて保存する。
 使い方（犬電 のフォルダで）:
   python dia2/solve_pattern.py 設定.toml 出力フォルダ [--hint 出発点] [--time 秒]
-    出発点：これまでの pickle（data/cyc3_*.pkl。性能は設定ファイルのもので組み直す）か、dia2 の出力フォルダ（pattern.json）
+    出発点：これまでの pickle（dia2/tests/legacy/data/cyc3_*.pkl。性能は設定ファイルのもので組み直す）か、dia2 の出力フォルダ（pattern.json）
 出力フォルダには pattern.json（型ごとの始発時刻・停車延長・繰り下げ）、設定ファイルの写し、summary.txt を置く。
 解いたあと、数時間ぶんの列車に展開して判定（rules.Checker の競合・終点・方針）にかけ、1件でも出たら保存しない。
 """
@@ -38,9 +38,9 @@ def verify(pt, trains, lo, hi):
 
 def hint_from_pickle(pt, C, fn):
     """これまでの pickle の列車（10時台に始発駅を出るもの）を、型へ当てはめて (D, 停車延長) の出発点にする"""
-    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))
+    LEG = os.path.join(HERE, "tests", "legacy"); sys.path.insert(0, os.path.join(LEG, "src"))     # 前の src/・data/ は 2026-11-23 に legacy/ へ移した
     sv = sys.argv; sys.argv = [sv[0], "cyc3_375_720_135_300_855_c.pkl"]; os.environ["PERF_QUIET"] = "1"
-    cwd = os.getcwd(); os.chdir(os.path.join(os.path.dirname(HERE), "data"))
+    cwd = os.getcwd(); os.chdir(os.path.join(LEG, "data"))
     try:
         import morning_run  # noqa: F401  pickle の読み込みに要る
         tr = pickle.load(open(os.path.join(cwd, fn) if not os.path.isabs(fn) else fn, "rb"))[0]

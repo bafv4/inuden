@@ -1,4 +1,4 @@
-"""照合：dia2 の走行時分が、これまでの src/net.py と同じになるか。
+"""照合：dia2 の走行時分が、これまでの net.py（legacy/src。前の src/ から移した）と同じになるか。
 使い方（犬電 のフォルダで）: python dia2/tests/check_runtime.py
 性能は 2.5・40・80（採用版）と 3.3・60・100（設定ファイル）の両方で、全種別・日中パターンの全経路の停車駅間を比べる。
 """
@@ -49,7 +49,7 @@ ok = True
 for perf in ((2.5, 40, 80), (3.3, 60, 100)):
     a = ours(perf)
     env = dict(os.environ, PERF_QUIET="1", PYTHONIOENCODING="utf-8"); env.pop("PERF", None)
-    p = subprocess.run([sys.executable, "-c", OLD, os.path.join(ROOT, "src"), ",".join(map(str, perf))],
+    p = subprocess.run([sys.executable, "-c", OLD, os.path.join(HERE, "legacy", "src"), ",".join(map(str, perf))],
                        input=json.dumps(list(a), ensure_ascii=False), capture_output=True, text=True, encoding="utf-8", env=env)
     if p.returncode: print(p.stderr); sys.exit(1)
     b = json.loads(p.stdout)

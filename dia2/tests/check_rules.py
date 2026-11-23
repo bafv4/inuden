@@ -1,5 +1,5 @@
-"""照合：dia2 の判定（rules.py）が、これまでの判定（src/sched.py conflicts_full・ops.py・morning.py link_nl）と同じ競合を出すか。
-使い方（犬電/data で）: python ../dia2/tests/check_rules.py [HW_DIFF の秒（既定0）]
+"""照合：dia2 の判定（rules.py）が、これまでの判定（legacy/src の sched.py conflicts_full・ops.py・morning.py link_nl。前の src/ から移した）と同じ競合を出すか。
+使い方（犬電 のフォルダで）: python dia2/tests/check_rules.py [HW_DIFF の秒（既定0）]
 同じ列車の集まりを両方にかけ、競合を (種類, 時刻, 場所, 列車) で1件ずつ比べる。
 """
 import os, sys, pickle, random
@@ -8,7 +8,8 @@ os.environ["PERF_QUIET"] = "1"          # 性能は呼び出すときの PERF �
 if HW: os.environ["HW_DIFF"] = str(HW)
 else: os.environ.pop("HW_DIFF", None)
 HERE = os.path.dirname(os.path.abspath(__file__)); D2 = os.path.dirname(HERE); ROOT = os.path.dirname(D2)
-sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, D2)
+LEG = os.path.join(HERE, "legacy"); sys.path.insert(0, os.path.join(LEG, "src")); sys.path.insert(0, D2)      # 前の判定（src/）と pickle（data/）は 2026-11-23 に legacy/ へ移した
+os.chdir(os.path.join(LEG, "data"))         # pickle の名前・前の判定が読むファイルは legacy/data の中で探す
 sys.argv = [sys.argv[0], "cyc3_375_720_135_300_855_c.pkl"]
 from morning_run import *            # これまでの判定（pickle の読み込みにも要る）
 import ops, sched

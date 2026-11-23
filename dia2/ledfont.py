@@ -6,11 +6,13 @@
 #   ....#...........     ← 縦の点数ぶんの行。# が光る点、. が消えている点。行の長さ＝その字の送り幅（字ごとに違ってよい）
 #   見出しの末尾に「大」があれば、時刻・番線の大きい数字。「手」があれば手で直した字（作り直しても上書きしない）。
 #
-# 作り方（data で）: PYTHONPATH=../src python ../src/ledfont.py cyc3_375_720_135_300_855_c.pkl [--redo]
-#   board.py でページを書き出し → 画面を出さない Edge でページを「字の表を作る」モード（board.html?ledgen=ポート）で開く
+# 作り方（犬電 のフォルダで）: python dia2/ledfont.py 1日のフォルダ（bansen.py の出力。例 dia2/out/thinM/joint_b） [--config 設定] [--redo]
+#   publish.py で一時フォルダにページを書き出し → 画面を出さない Edge でページを「字の表を作る」モード（board.html?ledgen=ポート）で開く
 #   → ページが盤面に出る字をすべて洗い出し、点にして送ってくる
 #   → ビットマップ字体（fonts/ の BDF。下の BDF）に入っている字は字体の点に置き換える
-#   → 表にない字だけを足す（--redo なら「手」のない字をすべて作り直す）→ もう一度 board.py で書き出す。
+#   → 表にない字だけを足す（--redo なら「手」のない字をすべて作り直す）。
+#   公開するページに新しい字を入れるには、そのあと publish.py で page/ に書き出し直す。
+#   （2026-11-23 に src/ から dia2/ へ移した。前は src/board.py でページを書き出していた）
 #   字体：縦16点＝東雲16（漢字・かな）・Helvetica 14 75dpi（英数）・Helvetica 12 100dpi（大きい数字。14は画が2点で漢字より太く見えた）、
 #         縦24点＝縁架ドットゴシック24（漢字・かな。ないものはあゆ20ゴシックを右へ1点太らせて）・Helvetica 18 100dpi（英数・大きい数字）。使用条件は fonts/ の各フォルダの LICENSE・COPYING。
 #   字体に入っていない字は、ページがフォント（漢字・かなは Noto Sans JP 300、英数は Roboto Condensed 400）を細線化して作った点を使う
@@ -242,8 +244,8 @@ def tohex(rows):
     return "".join(out)
 
 
-def generate(port=8779, timeout=300):
-    """画面を出さない Edge でページを開き、送られてくる点の並びを受け取る"""
+def generate(page_dir, port=8779, timeout=300):
+    """画面を出さない Edge でページ（page_dir/board.html）を開き、送られてくる点の並びを受け取る"""
     got = {}
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -259,7 +261,7 @@ def generate(port=8779, timeout=300):
         except OSError: continue
     if srv is None: raise SystemExit("受け口のポートが空いていない")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    url = "file:///" + os.path.abspath(os.path.join(PAGE, "board.html")).replace("\\", "/") + f"?ledgen={port}"
+    url = "file:///" + os.path.abspath(os.path.join(page_dir, "board.html")).replace("\\", "/") + f"?ledgen={port}"
     prof = tempfile.mkdtemp(prefix="ledfont_edge_")
     pr = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--user-data-dir=" + prof, url],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -277,19 +279,21 @@ def generate(port=8779, timeout=300):
     return res
 
 
-def run_board(argv):
-    env = dict(os.environ, PYTHONPATH=HERE, PYTHONIOENCODING="utf-8")
-    r = subprocess.run([sys.executable, os.path.join(HERE, "board.py")] + argv, env=env, capture_output=True, text=True, encoding="utf-8")
-    if r.returncode: print(r.stdout, r.stderr); raise SystemExit("board.py が失敗した")
+def run_board(argv, out):
+    """publish.py で、今の字の表を使ったページを out に書き出す（字を洗い出すのは最新のページで）"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    r = subprocess.run([sys.executable, os.path.join(HERE, "publish.py")] + argv[:1] + [out] + argv[1:], env=env, capture_output=True, text=True, encoding="utf-8")
+    if r.returncode: print(r.stdout, r.stderr); raise SystemExit("publish.py が失敗した")
     for line in r.stdout.splitlines():
-        if line.startswith(("LEDの字", "書き出し")): print("  board.py:", line)
+        if line.startswith(("LEDの字", "書き出し board")): print("  publish.py:", line)
 
 
 if __name__ == "__main__":
     redo = "--redo" in sys.argv
     argv = [a for a in sys.argv[1:] if a != "--redo"]
-    run_board(argv)                                   # 字を洗い出すのは最新のページで
-    new = generate()
+    tmp = tempfile.mkdtemp(prefix="ledfont_page_")
+    run_board(argv, tmp)                              # 字を洗い出すのは最新のページで
+    new = generate(tmp)
     for n in SIZES:                                   # 字体に入っている字は字体の点に置き換える
         bd = from_bdf(n); rest = []
         for k in new[n]:
@@ -309,4 +313,4 @@ if __name__ == "__main__":
             elif redo and not old[k].get("hand") and old[k]["rows"] != g["rows"]: tb[k] = g; upd += 1
         save(path, n, tb)
         print(f"縦{n}点：表 {len(tb)} 字（足した {add}・作り直した {upd}・手で直した字 {sum(1 for g in tb.values() if g.get('hand'))}）→ {os.path.relpath(path)}")
-    run_board(argv)
+    print("公開するページに入れるには：python dia2/publish.py", argv[0], "page")

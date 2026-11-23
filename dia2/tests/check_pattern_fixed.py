@@ -1,12 +1,14 @@
 """照合：既知の日中パターンの列車をモデル（pattern.py）に固定して入れ、成り立つか（決まり・方針を満たすか）を見る。
-使い方（犬電/data で）: PERF=3.3,60,100 python ../dia2/tests/check_pattern_fixed.py パターン.pkl[:条件] …
+使い方（犬電 のフォルダで）: PERF=3.3,60,100 python dia2/tests/check_pattern_fixed.py [パターン.pkl[:条件] …]
+  パターン.pkl は dia2/tests/legacy/data の中の名前（既定は採用中の日中パターン cyc3_375_720_135_300_855_c.pkl）
   条件：all（決まり＋方針、既定）／rules（決まりだけ。方針は外す）／nothroat（軒屋の入口の決まりを外す）／old（これまでの判定と同じ決まりだけ）。0 を付けると速さの違う列車どうしの続行も90秒（例 rules0）
 列車の時刻は dia2 の runtime で組み直し、pickle の時刻と一致することも確かめる。
 """
 import os, sys, pickle, copy
 HERE = os.path.dirname(os.path.abspath(__file__)); D2 = os.path.dirname(HERE); ROOT = os.path.dirname(D2)
-sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, D2)
-args = sys.argv[1:]; sys.argv = [sys.argv[0], "cyc3_375_720_135_300_855_c.pkl"]; os.environ["PERF_QUIET"] = "1"
+LEG = os.path.join(HERE, "legacy"); sys.path.insert(0, os.path.join(LEG, "src")); sys.path.insert(0, D2)      # 前の判定（src/）と pickle（data/）は 2026-11-23 に legacy/ へ移した
+os.chdir(os.path.join(LEG, "data"))         # pickle の名前・前の判定が読むファイルは legacy/data の中で探す
+args = sys.argv[1:] or ["cyc3_375_720_135_300_855_c.pkl"]; sys.argv = [sys.argv[0], "cyc3_375_720_135_300_855_c.pkl"]; os.environ["PERF_QUIET"] = "1"
 from morning_run import *
 from config import Config
 from runtime import Runtime

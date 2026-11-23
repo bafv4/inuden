@@ -1,11 +1,13 @@
 """試し：終点の入口・始発と終着の間隔・本人の方針を、わかっている日中パターンで確かめる。
-使い方（犬電/data で）: PERF=3.3,60,100 python ../dia2/tests/check_policy.py パターン.pkl …
+使い方（犬電 のフォルダで）: PERF=3.3,60,100 python dia2/tests/check_policy.py [パターン.pkl …]
+  パターン.pkl は dia2/tests/legacy/data の中の名前（既定は採用中の日中パターン cyc3_375_720_135_300_855_c.pkl）
 """
 import os, sys, pickle
 from collections import Counter
 HERE = os.path.dirname(os.path.abspath(__file__)); D2 = os.path.dirname(HERE); ROOT = os.path.dirname(D2)
-sys.path.insert(0, os.path.join(ROOT, "src")); sys.path.insert(0, D2)
-files = sys.argv[1:]; sys.argv = [sys.argv[0], "cyc3_375_720_135_300_855_c.pkl"]; os.environ["PERF_QUIET"] = "1"
+LEG = os.path.join(HERE, "legacy"); sys.path.insert(0, os.path.join(LEG, "src")); sys.path.insert(0, D2)      # 前の判定（src/）と pickle（data/）は 2026-11-23 に legacy/ へ移した
+os.chdir(os.path.join(LEG, "data"))         # pickle の名前・前の判定が読むファイルは legacy/data の中で探す
+files = sys.argv[1:] or ["cyc3_375_720_135_300_855_c.pkl"]; sys.argv = [sys.argv[0], "cyc3_375_720_135_300_855_c.pkl"]; os.environ["PERF_QUIET"] = "1"
 from morning_run import *
 from config import Config
 from rules import Checker
