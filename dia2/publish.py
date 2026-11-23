@@ -274,21 +274,35 @@ def unyo_page(day, out):
     num = {}; cnt = Counter()
     for c in base: k = cat(c); num[id(c)] = FIRST[k] + cnt[k]; cnt[k] += 1
     uno = lambda c: f"{num[id(c)]:02d}"; BYNO = {uno(c): c for c in base}
+    # 編成の組み方は fleet.py で1日全体を見て決める（区間ごとに4両の本数・2両の本数。両数の合計が最少になる形。2026-11-23 本人「運用の組み方をうまくする」）
+    import fleet as FL
+    RES, STOCK, _ = FL.solve(day, verbose=False)
+    def legc(t): return [RES[(id(t), j)] for j in range(len(FL.legs_of(day, t)))]
+    def sizes(v): return [4] * v[4] + [2] * v[2]                       # 4両を先に（先頭が基本の編成）
+    def diff(v1, v2): return [s_ for s_ in (4, 2) for _ in range(max(0, v1[s_] - v2[s_]))], [s_ for s_ in (4, 2) for _ in range(max(0, v2[s_] - v1[s_]))]
     EV = []
     for c in base:
         for t in c:
-            X = SPL(t)
-            if X:
-                if CD(t) < CO(t): EV.append((t.dep(X), 0, "cut", X, CO(t) - CD(t), c, t))
-                else: EV.append((t.arr(X), 2, "join", X, CD(t) - CO(t), c, t))
+            L = legc(t)
+            if len(L) == 2:                                             # 犬塚での分割・併合
+                dr, ad = diff(L[0], L[1])
+                if dr: EV.append((t.arr(sp), 0, "cut", sp, dr, c, t))
+                if ad: EV.append((t.dep(sp), 2, "join", sp, ad, c, t))
         for a, b in zip(c, c[1:]):
-            if CO(b) < CD(a): EV.append((a.arr(a.d), 0, "cut", a.d, CD(a) - CO(b), c, a))
-            elif CO(b) > CD(a): EV.append((b.dep(b.o), 2, "join", b.o, CO(b) - CD(a), c, b))
+            dr, ad = diff(legc(a)[-1], legc(b)[0])
+            if dr: EV.append((a.arr(a.d), 0, "cut", a.d, dr, c, a))
+            if ad: EV.append((b.dep(b.o), 2, "join", b.o, ad, c, b))
     for t in hauls:
-        EV.append((t.dep(t.o), 2, "hdep", t.o, t.cars[0], None, t)); EV.append((t.arr(t.d), 1, "harr", t.d, t.cars[0], None, t))
-    LATE = {id(c) for c in base if c[0].dep(c[0].o) >= T(12, 0)}     # 昼から後に始まる運用（夜の車庫どうしの回送など）：朝から編成を取り置かず、始まる時刻にその駅の車両で組む（2026-11-23）
+        sz = sizes(legc(t)[0])
+        EV.append((t.dep(t.o), 2, "hdep", t.o, sz, None, t)); EV.append((t.arr(t.d), 1, "harr", t.d, sz, None, t))
+    first_in = {}                    # 駅ごとの、その日はじめて車両が置かれる時刻（切り離し・車両だけの回送の着・運用の終わり）
+    for tm, _, kind, X, *_r in EV:
+        if kind in ("cut", "harr"): first_in[X] = min(first_in.get(X, 10 ** 9), tm)
+    for c in base: first_in[c[-1].d] = min(first_in.get(c[-1].d, 10 ** 9), c[-1].arr(c[-1].d))
+    LATE = {id(c) for c in base if c[0].dep(c[0].o) >= first_in.get(c[0].o, 10 ** 9)}     # その駅に車両が置かれたあとに始まる運用：前の晩から取り置かず、始まる時刻にその駅の車両で組む（fleet.py と同じ考え方。2026-11-23）
     for c in base:
-        if id(c) in LATE: EV.append((c[0].dep(c[0].o) - 1, 2, "start", c[0].o, CO(c[0]), c, c[0]))
+        if id(c) in LATE: EV.append((c[0].dep(c[0].o) - 1, 2, "start", c[0].o, sizes(legc(c[0])[0]), c, c[0]))
+        EV.append((c[-1].arr(c[-1].d), 0, "end", c[-1].d, None, c, c[-1]))       # 運用を終えた編成はその時刻から駅に置く（ほかの運用の増結に使える。fleet.py と同じ）
     EV.sort(key=lambda e: (e[0], e[1]))
     class Unit:
         n = 0
@@ -318,22 +332,24 @@ def unyo_page(day, out):
         for X, L in pool.items():
             for u in L: u.log.append((dayno, 0, "朝", X, "留置"))
         note_pool()
-        def take(X, n, tm, why):
-            got = pick(pool[X], n)
-            if got is None:
-                got = [Unit(sz) for sz in ({8: [4, 4], 6: [4, 2], 4: [4], 2: [2]}[n])]; new.append((X, n, tm, why))
-                for u in got: u.log.append((dayno, 0, "朝", X, "留置"))
-            else:
-                for u in got: pool[X].remove(u)
+        def take(X, szs, tm, why):
+            got = []
+            for sz in szs:
+                u = next((u for u in pool[X] if u.size == sz), None)
+                if u is None:
+                    u = Unit(sz); new.append((X, sz, tm, why)); u.log.append((dayno, 0, "朝", X, "留置"))
+                else: pool[X].remove(u)
+                got.append(u)
             return got
         for tm, _, kind, X, n, c, t in EV:
             if kind == "cut":
-                us = []; need = n; no = uno(c)
-                if SWAP and len(comp[no]) == 2 and comp[no][0].size == comp[no][1].size == n:
-                    u = comp[no].pop(0); us.append(u); need -= u.size
-                while need > 0 and len(comp[no]) > 1:
-                    u = comp[no].pop(); us.append(u); need -= u.size
-                if need != 0 and dayno == 1: bad.append(("切り離しの両数が編成の単位に合わない", no, fmt(tm), X, n))
+                us = []; no = uno(c)
+                for sz in n:                 # 外す長さごとに：同じ長さが2本以上あれば先に付いていた方を外す（同じ編成が同じ運用に居つかないように）
+                    k = next((i for i, u in enumerate(comp[no]) if u.size == sz), None) if SWAP else max((i for i, u in enumerate(comp[no]) if u.size == sz), default=None)
+                    if k is None:
+                        if dayno == 1: bad.append(("外す長さの編成がない", no, fmt(tm), X, sz))
+                        continue
+                    us.append(comp[no].pop(k))
                 for u in us: pool[X].append(u); u.log.append((dayno, tm, "切り離し", X, no))
             elif kind == "join":
                 for u in take(X, n, tm, f"運用{uno(c)}への増結"): comp[uno(c)].append(u); u.log.append((dayno, tm, "増結", X, uno(c)))
@@ -344,7 +360,11 @@ def unyo_page(day, out):
                 for u in riding.pop(id(t)): pool[X].append(u); u.log.append((dayno, tm, "回送着", X, t.o))
             elif kind == "start":
                 us = take(X, n, tm, f"運用{uno(c)}の始まり"); comp[uno(c)] = us
-                for u in us: u.log.append((dayno, tm, "増結", X, uno(c)))
+                for u in us: u.log.append((dayno, tm, "入る", X, uno(c)))
+            elif kind == "end":
+                no = uno(c)
+                for u in comp[no]: pool[X].append(u); u.log.append((dayno, tm, "終わり", X, no))
+                comp[no] = []
             note_pool()
         for no, us in comp.items():
             c = BYNO[no]
@@ -365,26 +385,22 @@ def unyo_page(day, out):
                 for u in A:
                     if u.size == sz: A.remove(u); return u
                 u = Unit(sz); new.append((X, sz, why)); return u
-            for c in S: ncomp[uno(c)] = [get(2 if small(c) else 4, "基本" + uno(c))]
-            for c in S:
-                r = CO(c[0]) - ncomp[uno(c)][0].size
-                if r % 4 == 2: ncomp[uno(c)].append(get(2, "付属" + uno(c))); r -= 2
-                while r >= 4:
-                    if any(u.size == 4 for u in A) or sum(1 for u in A if u.size == 2) < 2: ncomp[uno(c)].append(get(4, "付属" + uno(c)))
-                    else: ncomp[uno(c)] += [get(2, ""), get(2, "")]
-                    r -= 4
+            for c in S: ncomp[uno(c)] = [get(sz, uno(c)) for sz in sizes(legc(c[0])[0])]      # 朝の組み方は fleet.py の決めたとおり
             npool[X] = list(A)
         for c in base:
             if id(c) in LATE: ncomp[uno(c)] = []
         return ncomp, npool, new
-    comp = {}; pool = defaultdict(list)
-    for c in base: comp[uno(c)] = [] if id(c) in LATE else make(c, CO(c[0]), lambda sz, why: Unit(sz))
+    pool = defaultdict(list)                  # はじめの晩：fleet.py が決めた、朝4時に駅・車庫に置く編成を作り、翌朝の運用に割り当てる
+    for (X, sz), k in STOCK.items():
+        for _ in range(k): u = Unit(sz); u.log.append((0, T(27, 0), "夜", X, "留置")); pool[X].append(u)
+    comp, pool, _ = night({}, pool)
     hist = []; sig_prev = None; steady = None
     for d in range(1, 41):
         sig = (tuple(sorted((no, tuple(u.size for u in us)) for no, us in comp.items())), tuple(sorted((X, tuple(sorted(u.size for u in L))) for X, L in pool.items() if L)))
         new_d = run_day(comp, pool, d)
         comp, pool, new_n = night(comp, pool)
         hist.append((d, len(new_d), len(new_n), Unit.n))
+        if os.environ.get("DEBUG_UNYO") and (new_d or new_n): print(f"    {d}日目に足した編成：", [(X, sz, fmt(tm), why) for X, sz, tm, why in new_d][:12], new_n[:6])
         if sig == sig_prev and not new_d and not new_n and steady is None: steady = d
         sig_prev = sig
         if steady and d >= steady + 1: break
@@ -420,9 +436,9 @@ def unyo_page(day, out):
         if nm is None: stock[(st, u.size)] += 1; nm = f"留置 {st} {u.size}両-{stock[(st, u.size)]}"
         stay = 0; in_since = None
         for (_, tm, kind, X, info) in lg:
-            if kind in ("切り離し", "回送着", "入庫") and X in DEPOT: in_since = tm
+            if kind in ("切り離し", "回送着", "入庫", "終わり") and X in DEPOT: in_since = tm
             elif kind == "朝" and info == "留置" and X in DEPOT: in_since = T(4, 0)
-            elif kind in ("増結", "回送発") and in_since is not None: stay = max(stay, tm - in_since); in_since = None
+            elif kind in ("増結", "回送発", "入る") and in_since is not None: stay = max(stay, tm - in_since); in_since = None
         end = lg[-1][3]
         roles[nm] = dict(size=u.size, start=lg[0][3], end=end, endt=lg[-1][1], log=lg, day_depot=stay >= DEPOT_STAY, night_depot=end in DEPOT,
                          visit=(stay >= DEPOT_STAY) or end in DEPOT, unit=u.id)
@@ -515,6 +531,8 @@ def unyo_page(day, out):
             elif kind == "切り離し": res.append(f"{hhmm(tm)} {X}で運用{info}から切り離し")
             elif kind == "回送発": res.append(f"{hhmm(tm)} 回送 {X}→{info}")
             elif kind == "夜": res.append(f"夜 {place(X)}" if info == "留置" else f"夜 {X}（運用{info}で {hhmm(tm)}着）")
+            elif kind == "入る": res.append(f"{hhmm(tm)} {X}から運用{info}に入る")
+            elif kind == "終わり": res.append(f"{hhmm(tm)} {X}で運用{info}を終える")
         return " → ".join(res)
     def depot_txt(r): return "・".join(x for x in ("昼" if r["day_depot"] else "", "夜" if r["night_depot"] else "") if x) or "—"
     def seq_cars(c):
