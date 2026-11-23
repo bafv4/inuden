@@ -35,6 +35,25 @@ def from_rec(cfg, rt, r):
     return t
 
 
+def passenger_view(cfg, trains):
+    """旅客案内（ページ・.oud2）向けの列車：[[allday.local]] で途中の駅まで各駅に止める列車は、運用上は1本のまま、
+    案内では「各停 始発駅→その駅」と「元の種別 その駅→終着駅」の2本に分ける（2026-11-23 本人「運用上は同じでも旅客案内を分ける」）。ほかの列車はそのまま"""
+    loc = cfg.raw.get("allday", {}).get("local", []); sp = cfg.raw.get("cars", {}).get("split_at")
+    out = []
+    for t in trains:
+        e = next((e for e in loc if t.add and e["kind"] == t.kind and e["o"] == t.o and e["to"] in t._i and e["to"] != t.d), None)
+        if e is None: out.append(t); continue
+        k = t.index(e["to"])
+        for kind, r in (("各停", t.route[:k + 1]), (t.kind, t.route[k:])):
+            n = Train(kind, r, {x: t.times[x] for x in r}, t.dir, no=t.no, nolink=t.nolink, tag=t.tag, note=t.note,
+                      holds={x: v for x, v in t.holds.items() if x in r[1:-1]}, shift=t.shift if r[0] == t.o else 0, add=tuple(x for x in t.add if x in r))
+            c = t.cars
+            if c and len(c) == 2 and e["to"] == sp: c = [c[0]] if r[0] == t.o else [c[1]]       # 分けた駅で両数が変わる（犬塚で併合）
+            n.cars = c; n.src = t.src if r[0] == t.o else None
+            out.append(n)
+    return out
+
+
 def save_day(folder, cfg_path, trains, extra=None):
     """列車には保存の順に番号（id）を振り、折返しの相手を名指ししている列車（src）はその番号で残す"""
     os.makedirs(folder, exist_ok=True)

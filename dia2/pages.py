@@ -79,6 +79,8 @@ def pattern(label, folder):
     cfg, pt, pj, tr, svc, cfn = load(folder)
     ck = Checker(cfg); exp = set(cfg.raw["kinds"]["order"][:-1])
     cs, tc, pv = verify(pt, tr, W0 - 1800, W1 + 7200) if "day" not in pj.get("作り方", "") and not os.path.exists(os.path.join(folder, "day.json")) else verify(pt, tr, 0, 30 * 3600)
+    from dayplan import passenger_view
+    tr = passenger_view(cfg, tr)       # ここから先は旅客案内の列車（途中の駅まで各駅に止める列車は、各停と元の種別の2本に分ける）。判定は上で運用上の列車のまま数えた
     hour = sorted([t for t in tr if W0 <= t.dep(t.o) < W1], key=lambda t: (t.dir, t.dep(t.o)))
     notes = {id(t): note_of(cfg, t, svc) for t in tr}
     if ONLY:        # --only：その種別（例 快速・各停（奥雲線））の列車だけを出す。判定は全部の列車で数えたまま
