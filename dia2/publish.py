@@ -469,7 +469,7 @@ def unyo_page(day, out):
             else: run += 1
         return res
     def maxrun(cyc): return max(runs_of(cyc) or [0])
-    LIM = int(os.environ.get("DEPOT_GAP", "2"))
+    LIM = int(os.environ.get("DEPOT_GAP", str(cfg.raw.get("inspection", {}).get("daily_gap", 2))))
     def score(p):
         cs_ = cycles(p); rs = [r for c in cs_ for r in runs_of(c)]
         return (sum(max(0, r - LIM) for r in rs), len(cs_), max(rs or [0]))
@@ -489,6 +489,16 @@ def unyo_page(day, out):
         if best[0][:2] == (0, len({r["size"] for r in roles.values()})): break
     bs, pi = best
     CYC = sorted(cycles(pi), key=lambda c: -len(c))
+    def idle(nm):
+        """役 nm の、駅・車庫で待っている時間 [(駅, 始め, 終わり)]（その日の中。朝は4時から、夜は27時まで）"""
+        res = []; at = None
+        for (_, tm, kind, X, info) in roles[nm]["log"]:
+            if kind == "朝":
+                if info == "留置": at = (X, T(4, 0))
+            elif kind in ("切り離し", "回送着", "終わり"): at = (X, tm)
+            elif kind in ("増結", "回送発", "入る") and at is not None: res.append((at[0], at[1], tm)); at = None
+            elif kind == "夜" and at is not None: res.append((at[0], at[1], T(27, 0))); at = None
+        return res
     if os.environ.get("DEBUG_UNYO"):        # 原因を探すとき：その時刻に、各編成がどこにいるか（走っている・駅で待つ・運用の始まりを待つ）
         tq = int(os.environ["DEBUG_UNYO"]) if os.environ["DEBUG_UNYO"].isdigit() else T(8, 20)
         where = Counter(); idle = []
@@ -575,6 +585,7 @@ def unyo_page(day, out):
     s4 = sum(v[0] for v in SPARE.values()); s2 = sum(v[1] for v in SPARE.values())
     for X_, (a_, b_) in SPARE.items(): nightpos[X_][0] += a_; nightpos[X_][1] += b_
     def spare_txt(X): return "・".join(x for x in (f"4両{SPARE[X][0]}本" if SPARE[X][0] else "", f"2両{SPARE[X][1]}本" if SPARE[X][1] else "") if x) if X in SPARE else "—"
+    insp_html, insp_notes = inspection(cfg, roles, CYC, SPARE, label, place, hhmm, idle, maxrun, LIM, n4, n2)
     L, _ = UN.ledger(cfg, tr); CAP = {X: v["置ける数"] for X, v in L.items()}
     def lines_need(X, n4_, n2_):
         if X == "奥雲温泉": return n4_ + -(-n2_ // 2)
@@ -601,6 +612,7 @@ def unyo_page(day, out):
     full = [X for X, (a, b) in NL.items() if b is not None and a == b]
     notes.append("夜の置き場所は、" + ("置ける数を超える駅があります（" + "・".join(night_over) + "）。" if night_over else "どの駅も置ける数に収まります。") + "ただし、切り離して置いてある編成を、着いた列車と同じ線に縦に並べて1線8両まで詰める前提です" + (f"（{'・'.join(full)}は空きがありません）" if full else "") + "。")
     if over: notes.append(f"車庫に入らない日が目標（{LIM}日）より長く続くところが{len(over)}か所残ります（下の順序の表で色をつけた行）。")
+    notes += insp_notes
     src_css = open(os.path.join(ROOT, "src", "unyo.py"), encoding="utf-8").read()
     css = src_css[src_css.index('css = """') + 9: src_css.index('"""', src_css.index('css = """') + 9)]       # 見た目は src/unyo.py と同じ
     n_rev = sum(1 for t in day.pv if t.kind != "回送"); n_kai = sum(1 for t in tr if t.kind == "回送")
@@ -612,12 +624,65 @@ def unyo_page(day, out):
 <section><div class="sec-h"><h2>付属の編成・待機する編成の動き</h2><span class="meta">朝の時点の役ごとの1日の動きと、翌朝に入る役です。基本の編成のうち、途中で切り離されて入れ替わるものもここに載せています。</span></div>
 <div class="scrollx"><table class="t"><thead><tr><th>朝の役</th><th>長さ</th><th>1日の動き</th><th>車庫に入る</th><th>翌朝の役</th></tr></thead><tbody>{rows_r}</tbody></table></div></section>
 <section><div class="sec-h"><h2>日またぎの順序</h2><span class="meta">1本の編成が、日ごとにどの役を務めていくかの順序です。車庫で夜を越した翌朝を1日目にしています。色のついた行は、車庫に入らない日が目標より長く続くところです。</span></div>{cyc_html}</section>
+{insp_html}
 <section><div class="sec-h"><h2>夜を越す場所</h2><span class="meta">1日の終わりに、各駅・車庫にいる編成の数です（予備の編成を含みます）。「要る線」は、1線に8両まで（奥雲温泉は4両まで）、編成を縦に並べて詰めたときの線の数。「置ける数」は、夜に使えるホームと留置線・車庫の線の数です。</span></div>
 <div class="scrollx"><table class="t"><thead><tr><th>駅・車庫</th><th>4両編成</th><th>2両編成</th><th>両数</th><th>うち予備</th><th>要る線</th><th>置ける数</th></tr></thead><tbody>{rows_n}</tbody></table></div></section>
 <section><div class="sec-h"><h2>前提と気になる点</h2></div><ul class="notes">{''.join(f'<li>{x}</li>' for x in notes)}</ul></section>
 </main></body></html>"""
     open(os.path.join(out, "unyo.html"), "w", encoding="utf-8").write(page)
     print("書き出し unyo.html", f"{len(page) // 1024}KB")
+
+
+def inspection(cfg, roles, CYC, SPARE, label, place, hhmm, idle, maxrun, LIM, n4, n2):
+    """検査入場運用（2026-11-23 本人「検査入場運用を作成してください」）。周期・作業の時間は設定 [inspection] の仮定。
+    ・月検査：巡回ごとに、検査をする車庫で作業の時間（monthly_from〜monthly_to）ずっと待機している役を選び、その役の日に検査線へ入る。
+      巡回の長さ L が周期の上限より短ければ、その役に入る m 回に1回（m·L 日ごと、m＝周期の上限 // L）にして、検査線の使い方をならす。
+    ・工場での検査：巡回ごとに、工場のある車庫で夜を越す役を選び、その役を終えた晩に工場へ入る。翌朝の役は同じ長さの予備が受け持ち、
+      工場から戻った編成が予備になる。入場の間隔は 周期（年）×365÷（その長さの編成の数）。
+    戻り値：(ページの節の HTML, 前提と気になる点に足す文)"""
+    ic = cfg.raw.get("inspection", {}); hm = lambda v: sum(int(x) * k for x, k in zip(str(v).split(":"), (3600, 60)))
+    MD = ic.get("monthly_days", 90); MX = ic.get("monthly_at", "犬塚"); ML = ic.get("monthly_lines", 1)
+    MF, MT = hm(ic.get("monthly_from", "9:30")), hm(ic.get("monthly_to", "16:00"))
+    FY = ic.get("factory_years", 4); FD = ic.get("factory_days", 14); FX = ic.get("factory_at", "犬塚"); FL = ic.get("factory_lines", 2)
+    rows_m = []; rows_f = []; notes = []; load = []; probs = []
+    for cyc in CYC:
+        Lc = len(cyc); sz = roles[cyc[0]]["size"]
+        cand = []
+        for i, nm in enumerate(cyc):
+            for X, a, b in idle(nm):
+                if X == MX and a <= MF and b >= MT: cand.append((b - a, i, nm, a, b))
+        if cand:
+            _, i, nm, a, b = max(cand); m = max(1, MD // Lc)
+            load.append((sz, 1 / m))
+            rows_m.append(f"<tr><td class='n'>{sz}両</td><td class='n'>{Lc}日</td><td>{label(nm)}（{i + 1}日目の役）</td><td class='n'>{hhmm(a)}〜{hhmm(b) if b < 26 * 3600 else '翌朝'}</td><td class='n'>{'毎回' if m == 1 else f'{m}回に1回'}</td><td class='n'>{m * Lc}日ごと</td><td class='n'>{1 / m:.2f}本</td></tr>")
+        else:
+            probs.append(f"{sz}両の{Lc}日の巡回には、{place(MX)}で{hhmm(MF)}〜{hhmm(MT)}ずっと待機する役がありません（月検査に入れる日がない）。")
+        night = [(i, nm) for i, nm in enumerate(cyc) if roles[nm]["end"] == FX and roles[nm]["night_depot"]]
+        N = Lc + (SPARE.get(FX, (0, 0))[0 if sz == 4 else 1] + sum(v[0 if sz == 4 else 1] for X, v in SPARE.items() if X != FX))
+        sp_n = sum(v[0 if sz == 4 else 1] for v in SPARE.values())
+        iv = 365 * FY / N; inside = N * FD / (365 * FY)
+        if night:
+            i, nm = night[0]
+            rows_f.append(f"<tr><td class='n'>{sz}両</td><td class='n'>{N}本（予備{sp_n}本を含む）</td><td class='n'>年{N / FY:.1f}本・{iv:.0f}日ごと</td><td class='n'>平均{inside:.2f}本</td><td>{label(nm)}（{i + 1}日目の役）を終えた晩に{place(FX)}の工場へ。翌朝の{label(cyc[(i + 1) % Lc])}は、{place(FX)}にいる{sz}両の予備が受け持つ</td></tr>")
+            if iv < FD: probs.append(f"{sz}両は工場への入場の間隔（{iv:.0f}日）が工場にいる日数（{FD}日）より短く、2本以上が同時に工場にいる日があります。")
+            if sp_n < math.ceil(inside): probs.append(f"{sz}両の予備（{sp_n}本）が、工場にいる平均の本数（{inside:.2f}本）より少ない。")
+        else:
+            probs.append(f"{sz}両の{Lc}日の巡回には、{place(FX)}で夜を越す役がありません（工場に入る晩がない。回送を足す必要がある）。")
+    cars_day = sum(sz * f for sz, f in load)
+    if cars_day > 8 * ML: probs.append(f"月検査は1日に平均{cars_day:.1f}両で、検査線（{ML}線・1線8両）に入りきらない日があります。")
+    thead_m = "<thead><tr><th>長さ</th><th>巡回</th><th>月検査に入る役</th><th>車庫にいる時間</th><th>入場</th><th>間隔</th><th>1日あたり</th></tr></thead>"
+    thead_f = "<thead><tr><th>長さ</th><th>編成の数</th><th>入場</th><th>工場にいる本数</th><th>入場のしかた</th></tr></thead>"
+    kinds = [f"<tr><td>日常の検査（列車検査）</td><td>{place(MX)}・就島車庫の検査線</td><td class='n'>{LIM + 1}日に一度は車庫</td><td>日またぎの順序で、車庫で夜を越す日か、昼に車庫で長く待機する日に行う（下の「日またぎの順序」の「車庫に入る」）</td></tr>",
+             f"<tr><td>月検査（状態・機能検査）</td><td>{place(MX)}の検査線（{ML}線）</td><td class='n'>{MD}日以内</td><td>{place(MX)}で{hhmm(MF)}〜{hhmm(MT)}ずっと待機する役の日に入場（下の表）</td></tr>",
+             f"<tr><td>重要部検査・全般検査</td><td>{place(FX)}の工場（{FL}線・4両ぶん）</td><td class='n'>{FY}年ごと・{FD}日</td><td>{place(FX)}で夜を越す役を終えた晩に入場し、予備と入れ替える（下の表）</td></tr>"]
+    html = (f"""<section><div class="sec-h"><h2>検査入場運用</h2><span class="meta">どの検査を、どの役の日に、どこで受けるかです。検査の周期と作業の時間は仮の置き方です（設定の [inspection]）。日またぎの順序で同じ長さの編成は全部が同じ順序を回るので、決めた役の日に入場すれば、どの編成も同じ間隔で検査を受けます。</span></div>
+<div class="scrollx"><table class="t"><thead><tr><th>検査</th><th>場所</th><th>周期</th><th>入場のしかた</th></tr></thead><tbody>{''.join(kinds)}</tbody></table></div>
+<h3 style="margin:14px 0 6px;font-size:14px">月検査の入場</h3><div class="scrollx"><table class="t">{thead_m}<tbody>{''.join(rows_m)}</tbody></table></div>
+<h3 style="margin:14px 0 6px;font-size:14px">工場への入場</h3><div class="scrollx"><table class="t">{thead_f}<tbody>{''.join(rows_f)}</tbody></table></div>"""
+            + (f"<ul class='notes'>{''.join(f'<li>{x}</li>' for x in probs)}</ul>" if probs else "") + "</section>")
+    notes.append(f"検査入場運用の周期と作業の時間（月検査 {MD}日以内・{hhmm(MF)}〜{hhmm(MT)}、工場 {FY}年ごと・{FD}日）は仮の置き方で、犬電としては決めていません。" + ("月検査は1日に平均" + f"{cars_day:.1f}両で、検査線{ML}線（8両）に収まります。" if cars_day <= 8 * ML else ""))
+    print(f"   検査入場運用：月検査 {len(rows_m)}巡回・1日に平均{cars_day:.1f}両、工場 {len(rows_f)}巡回、気になる点 {len(probs)}件", probs[:3])
+    return html, notes
 
 
 def main():
