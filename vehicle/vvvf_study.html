@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VVVFシンセの仕組み</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 色は vehicle/spec.html・page/index.html と同じ */
+:root{--bg:#F5F1E9;--fg:#24272A;--sub:#6B7076;--card:#FFFDF8;--line:#DDD6C8;--acc:#2C78E4;--brown:#8A6A52;--tint:rgba(184,154,130,.22);--m:rgba(44,120,228,.12);--warn:#B5532C;color-scheme:light;
+  --f-ui:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;--f-num:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#2E3134;--fg:#ECE9E2;--sub:#A3A8AD;--card:#383C40;--line:#4A4F54;--acc:#7FB0F5;--brown:#C9AE97;--tint:rgba(184,154,130,.18);--m:rgba(127,176,245,.16);--warn:#F0A07A;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#2E3134;--fg:#ECE9E2;--sub:#A3A8AD;--card:#383C40;--line:#4A4F54;--acc:#7FB0F5;--brown:#C9AE97;--tint:rgba(184,154,130,.18);--m:rgba(127,176,245,.16);--warn:#F0A07A;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px;line-height:1.75}
+a{color:var(--acc)}
+code,.num{font-family:var(--f-num);font-size:.92em}
+code{background:var(--tint);padding:0 4px;border-radius:3px}
+.wrap{max-width:960px;margin:0 auto;padding-block:24px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{border-bottom:3px solid var(--brown);padding-bottom:12px;margin-bottom:8px}
+h1{margin:0;font-size:26px}
+header p{margin:4px 0 0;color:var(--sub);font-size:13.5px;max-width:80ch}
+h2{font-size:21px;margin:40px 0 10px;padding-left:10px;border-left:4px solid var(--brown);text-wrap:balance}
+h3{font-size:16.5px;margin:26px 0 6px;text-wrap:balance}
+p{margin:8px 0;max-width:72ch}
+ul,ol{margin:8px 0;padding-left:1.4em;max-width:76ch}
+li{margin:4px 0}
+.summary{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:18px 0}
+.summary ul{margin:4px 0}
+.tbl{overflow-x:auto;margin:10px 0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.55}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--tint);font-weight:700;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.k{white-space:nowrap;font-family:var(--f-num);font-size:12.5px}
+.svgwrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin:12px 0}
+.svgwrap svg{display:block;width:100%;min-width:640px;height:auto;font-family:var(--f-ui)}
+svg .bx{fill:var(--card);stroke:var(--sub);stroke-width:1.2}
+svg .bx.a{fill:var(--m);stroke:var(--acc);stroke-width:1.6}
+svg .bx.b{fill:var(--tint);stroke:var(--brown);stroke-width:1.4}
+svg .t{fill:var(--fg)} svg .s{fill:var(--sub)} svg .ar{stroke:var(--sub);stroke-width:1.3;fill:none} svg .ah{fill:var(--sub)}
+.tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 6px;color:var(--sub);white-space:nowrap}
+.tag.y{border-color:var(--acc);color:var(--acc)}
+.tag.w{border-color:var(--warn);color:var(--warn)}
+.note{font-size:13px;color:var(--sub)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>VVVFシンセの仕組み</h1>
+<p>チャットで作った「<a href="https://claude.ai/artifact/UyDxN3MjgC3vigmqjUj4T8">VVVFシンセ</a>」（2026-11-23 版。写しは <code>vehicle/source/vvvf_synth.html</code>）を読み解き、犬電の運転台・走行音の再現ページに使うときに何がそのまま使えて、何を犬電に合わせて決める必要があるかをまとめたものです。車両の値は「<a href="spec.html">犬電 車両仕様</a>」によります。</p>
+</header>
+
+<div class="summary">
+<strong>要点</strong>
+<ul>
+<li>録音は使っていません。<strong>三相PWMの電圧波形をその場で計算し、その高調波で生じる磁束の脈動を音にしています</strong>。車種ごとの違いは、ほぼすべて「速度に対するキャリア周波数とパルスモードの並び」という数値の表で表されています。</li>
+<li>音を作る部分（<code>vvvfFactory()</code>）は画面から独立していて、AudioWorklet でも通常のスクリプトでも動きます。<strong>運転台のページへは、この部分をそのまま持っていけます。</strong></li>
+<li>犬電の車両はギア比 83:14・車輪径 860mm で、シンセの京急系の車種と同じです。速度と回転の関係は直さずに使えます。</li>
+<li>犬電に合わせて変える必要があるもの：①加速性能（3.3km/h/s・定出力60km/h〜・特性域100km/h〜）、②マスコンの段数（P1〜P3・B1〜B6・非常）、③ジョイント音の車軸の位置（18m車・台車中心間12,000mm）、④系列ごとの音。④は2026-11-23 に決めました（下の「系列ごとの音」）。</li>
+</ul>
+</div>
+
+<h2>全体の流れ</h2>
+<p>マスコンの段から加速度と速度が決まり、速度からインバータの周波数・変調率・パルスモードが決まり、PWM の波形を作って音にします。歯車・転動・ジョイントの音は速度と走った距離から別に作って足します。</p>
+<div class="svgwrap">
+<svg viewBox="0 0 900 430" role="img" aria-label="VVVFシンセの処理の流れ" font-size="12.5">
+<defs><marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" class="ah"/></marker></defs>
+<!-- 1段目：制御 -->
+<rect x="16" y="20" width="150" height="62" rx="8" class="bx b"/><text x="91" y="45" text-anchor="middle" class="t" font-weight="700">マスコン</text><text x="91" y="64" text-anchor="middle" class="s">B4〜N〜P4（9段）</text>
+<rect x="206" y="20" width="200" height="62" rx="8" class="bx"/><text x="306" y="42" text-anchor="middle" class="t" font-weight="700">control()</text><text x="306" y="60" text-anchor="middle" class="s">加速度 → 速度・すべり</text><text x="306" y="75" text-anchor="middle" class="s">→ インバータ周波数・変調率</text>
+<rect x="446" y="20" width="200" height="62" rx="8" class="bx"/><text x="546" y="42" text-anchor="middle" class="t" font-weight="700">pattern()</text><text x="546" y="60" text-anchor="middle" class="s">変調率・周波数 → パルスモード</text><text x="546" y="75" text-anchor="middle" class="s">とキャリア周波数（車種の表）</text>
+<rect x="686" y="20" width="198" height="62" rx="8" class="bx a"/><text x="785" y="42" text-anchor="middle" class="t" font-weight="700">三相PWMの波形</text><text x="785" y="60" text-anchor="middle" class="s">1サンプルを16分割して比較</text><text x="785" y="75" text-anchor="middle" class="s">U・V・W相の出力電圧</text>
+<path d="M166 51H200" class="ar" marker-end="url(#ah)"/><path d="M406 51H440" class="ar" marker-end="url(#ah)"/><path d="M646 51H680" class="ar" marker-end="url(#ah)"/>
+<!-- 2段目：インバータ音 -->
+<rect x="686" y="128" width="198" height="72" rx="8" class="bx a"/><text x="785" y="150" text-anchor="middle" class="t" font-weight="700">磁束の脈動</text><text x="785" y="168" text-anchor="middle" class="s">基本波を引いた高調波を積分</text><text x="785" y="184" text-anchor="middle" class="s">回転座標で径方向・トルク方向</text>
+<rect x="446" y="128" width="200" height="72" rx="8" class="bx a"/><text x="546" y="150" text-anchor="middle" class="t" font-weight="700">音色フィルタ</text><text x="546" y="168" text-anchor="middle" class="s">低音カット・EQ 3つ・高音カット</text><text x="546" y="184" text-anchor="middle" class="s">（車種によって車体の共鳴）</text>
+<path d="M785 82V122" class="ar" marker-end="url(#ah)"/><path d="M686 164H652" class="ar" marker-end="url(#ah)"/>
+<!-- 3段目：走行音 -->
+<rect x="16" y="128" width="150" height="72" rx="8" class="bx"/><text x="91" y="150" text-anchor="middle" class="t" font-weight="700">速度・走った距離</text><text x="91" y="168" text-anchor="middle" class="s">control() から</text>
+<rect x="206" y="118" width="200" height="40" rx="8" class="bx"/><text x="306" y="143" text-anchor="middle" class="t">歯車のかみ合い音・主電動機音</text>
+<rect x="206" y="166" width="200" height="40" rx="8" class="bx"/><text x="306" y="191" text-anchor="middle" class="t">転動音（速度の1.5乗で大きく）</text>
+<rect x="206" y="214" width="200" height="40" rx="8" class="bx"/><text x="306" y="239" text-anchor="middle" class="t">ジョイント音・分岐器・継手音</text>
+<path d="M166 150H200" class="ar" marker-end="url(#ah)"/><path d="M166 180Q186 186 200 186" class="ar" marker-end="url(#ah)"/><path d="M166 196Q186 234 200 234" class="ar" marker-end="url(#ah)"/>
+<!-- 合成 -->
+<rect x="446" y="262" width="200" height="56" rx="8" class="bx"/><text x="546" y="285" text-anchor="middle" class="t" font-weight="700">足し合わせ・tanh</text><text x="546" y="303" text-anchor="middle" class="s">ステレオ2ch（左右で係数を変える）</text>
+<path d="M546 200V256" class="ar" marker-end="url(#ah)"/><path d="M406 138H424M406 186H424M406 234H424M424 138V290H440" class="ar" marker-end="url(#ah)"/>
+<rect x="446" y="352" width="200" height="56" rx="8" class="bx b"/><text x="546" y="375" text-anchor="middle" class="t" font-weight="700">Web Audio</text><text x="546" y="393" text-anchor="middle" class="s">AudioWorklet → 残響・音量・分析</text>
+<path d="M546 318V346" class="ar" marker-end="url(#ah)"/>
+<rect x="686" y="352" width="198" height="56" rx="8" class="bx"/><text x="785" y="375" text-anchor="middle" class="t">画面：計器・スペクトログラム</text><text x="785" y="393" text-anchor="middle" class="s">・パターン図・電圧波形</text>
+<path d="M646 380H680" class="ar" marker-end="url(#ah)"/>
+<text x="16" y="300" class="s">音を作る部分は vvvfFactory() に入っていて、</text><text x="16" y="318" class="s">画面とはメッセージ（段・車種・音色）だけでやりとりする</text>
+</svg>
+</div>
+
+<h2>1. 運転のモデル（control）</h2>
+<p>128サンプルごと（48kHz で約2.7ms）に、マスコンの段から加速度を出して速度を進めます。</p>
+<ul>
+<li><strong>力行</strong>：加速度 ＝ 起動加速度 a0 × (段／4) × 特性 − 走行抵抗。特性は、速度 v1 までは一定、v1〜v2 は v1/v（定出力）、v2 からは v1·v2/v²（特性域）。<strong>犬電のダイヤ（<code>dia2/runtime.py</code>）と同じ形</strong>なので、3.3・60・100 をそのまま入れられます。</li>
+<li><strong>制動</strong>：減速度 ＝ 4.0km/h/s × (段／4)。B4 が 4.0km/h/s で、犬電の常用最大と同じ値です。</li>
+<li>走行抵抗はシンセが 0.03＋2.5×10⁻⁵·v²［km/h/s］、ダイヤは (13＋0.15v＋0.0024v²)/1000/1.1×3.6。60km/h でほぼ同じ（0.12 と 0.10）、120km/h ではシンセが2倍近く大きい（0.39 と 0.22）ので、ダイヤの式にそろえると走り方が一致します。</li>
+<li>力行を入れると 0.5秒、切ると 0.3秒かけて電圧を立ち上げ・下げます（<code>ramp</code>）。トルクは 0.2秒の遅れで追いかけます。シーメンスGTO の車種だけは、予備励磁の待ち（0.5秒）とトルクの立ち上げ時間（0.9秒）があります。</li>
+<li><strong>インバータ周波数</strong> f ＝ 回転子の周波数 ± すべり。回転子の周波数は 速度 × k、k ＝ ギア比 × 極対数 ／ (π × 車輪径 × 3.6)。すべりはトルクに比例し、1パルス域では (f/fBase)² で増えます（定トルクを保つため）。回生中は向きが逆です。</li>
+<li><strong>変調率</strong> M ＝ f／fBase（上限 mMax）。fBase は電圧が最大になる周波数で、ここで1パルスに入ります。回生中は架線電圧が上がるぶん fBase を brakeV 倍し、モードの切り替わりを高い周波数側へずらします。</li>
+<li>回生の失効（stop）：cut（その速度で音が消える）、step（その周波数より下でキャリアを一気に下げる）、slide（停止に向けてキャリアを滑らかに下げる）、hold（停止まで続く）の4種類。</li>
+</ul>
+
+<h2>2. パルスモードとキャリア（pattern）</h2>
+<p>車種ごとの表（<code>PRESETS</code>）から、いまの変調率（または周波数）でどのモードかを選びます。境目は2通りの持ち方があります。</p>
+<ul>
+<li><strong>変調率で切り替える</strong>（IGBT・SiC の多く）：<code>m27</code>・<code>m21</code>・<code>m15</code>・<code>m9</code>・<code>mH9</code>・<code>mH5</code>・<code>m5</code>・<code>m3</code>・<code>mW3</code>・<code>m1</code> の順に、超えたらそのモード。減速時だけ別の値（<code>m9B</code> など）を持てる。</li>
+<li><strong>インバータ周波数で切り替える</strong>（日立GTO・シーメンスGTO）：<code>steps</code> に［モード, 加速時の Hz, 減速時の Hz］を高い順に並べる。加速と減速で並びが違う車種を表せる。</li>
+</ul>
+<p>非同期のキャリアは <code>carrier</code>（等価周波数に対する折れ線）で、ドレミファのような音階もこの折れ線の段で作っています。<code>spread</code> はランダム変調の幅（キャリア1周期ごとに周波数を揺らす）、<code>sweep</code> はキャリアを三角波で周期的に揺らすもの（TX-2000系の「ヒュルヒュル」）です。</p>
+<h3>モードごとの波形の作り方</h3>
+<div class="tbl"><table>
+<tr><th>モード</th><th>作り方</th><th>使っている車種の例</th></tr>
+<tr><td>非同期</td><td>三角波のキャリアと正弦波の信号波を比較。過変調は振幅を逆算（sineAmpFor）。シーメンスは3次高調波を重ねる</td><td>ほぼ全車種の低速域</td></tr>
+<tr><td>同期（45〜3パルス）</td><td>信号波に同期した三角波を相ごとに持って比較。パルス数が少ないと過変調の効き方が違うので、波形を数値積分した表から振幅を逆算（syncAmpFor）</td><td>GTO 車、SiC の 27パルス、225系東芝の 21パルス</td></tr>
+<tr><td>最適化パルス（9・5パルス）</td><td>電流の高調波が最小になる切替角の表（HOP）を変調率で補間し、ゼロクロスからの角度で極性を決める</td><td>E131系・225系100番台（日立の新しい9P・5P の近似）</td></tr>
+<tr><td>シーメンスの同期（15〜7、広域7・5）</td><td>同じく切替角の表（CHMP）を変調率の節ごとに持って補間</td><td>京急新1000形・2100形（ドレミファ）</td></tr>
+<tr><td>広域3パルス・1パルス</td><td>ゼロクロス付近の切り欠き角 α を変調率から直接計算</td><td>IGBT 車の高速域</td></tr>
+<tr><td>3レベル（ダイポーラ・ユニポーラ・3P・1P）</td><td>上下2本のキャリアと比較。ダイポーラはバイアスで1周期に ±1 を両方出し、キャリアの2倍・4倍の音を作る</td><td>223系2000番台、東急3000系</td></tr>
+</table></div>
+
+<h2>3. インバータの音の作り方</h2>
+<ol>
+<li>1サンプルを16分割（<code>OS = 16</code>）し、各相の出力（+1・0・−1）を比較で決めて平均します。キャリアが数kHz でもエイリアスが目立たないようにするためです。</li>
+<li>相電圧から理想の基本波を引き、残った高調波だけを積分して磁束の脈動にします（15Hz の漏れで直流分を逃がす）。</li>
+<li>音色「車内」「床下」はこれを回転座標に直し、径方向の力（d軸）とトルクの脈動（q軸）を左右に振り分けます。「電流波形」は静止座標の磁束、「電圧波形」は高調波電圧そのものを音にします。</li>
+<li>音色ごとのフィルタ（低音カット → EQ 3つ → 高音カット）と、車種によっては車体の共鳴（ピーキングEQ）を通します。モードごとの音量（<code>modeGain</code>）で、同期モードは非同期より少し小さくしています。</li>
+<li>最後に歯車音・転動音などと足し、tanh で柔らかく頭を抑えます。残響は減衰するノイズを畳み込み（ConvolverNode）で足します。</li>
+</ol>
+<p class="note">「車内」の音量の釣り合い（インバータ音 0.108、歯車音 0.032 など）は東急5050系の車内録音に合わせた値で、ほかの車種にも同じ値を使っています（ページの注記による）。</p>
+
+<h2>4. 走行音の作り方</h2>
+<div class="tbl"><table>
+<tr><th>音</th><th>作り方</th><th>犬電で決めること</th></tr>
+<tr><td>歯車のかみ合い音</td><td>大歯車の歯数 × 車輪の回転数の正弦波（1〜3倍音）を 390Hz の共振に通す。トルクが入ると大きく</td><td>大歯車 83歯（ギア比 83:14 から）。80km/h で約680Hz</td></tr>
+<tr><td>主電動機の音</td><td>回転子の溝の数ぶんの次数で回転に比例して上がる音（一部の車種だけ。録音から読んだ周波数特性）</td><td>主電動機の溝数（未定。使わないこともできる）</td></tr>
+<tr><td>転動音</td><td>80Hz の1次ローパスを通したノイズ。大きさは速度の1.5乗</td><td>なし（そのまま）</td></tr>
+<tr><td>ジョイント音</td><td>車軸ごとの位置で継ぎ目を踏んだ瞬間に打撃を置き、5つの共振（72〜1300Hz）に通す。継ぎ目ごとに強さの個体差</td><td>車軸の位置（下）。レールの継ぎ目は、いったんなし（2026-11-23）</td></tr>
+<tr><td>分岐器</td><td>ボタンで、少し先にトングレール後端・クロッシング・継ぎ目の3か所を置く</td><td>配線図の分岐器の位置から自動で鳴らすか</td></tr>
+<tr><td>継手の音</td><td>惰行中だけ、回転に合わせて低い雑音がうねる（223系三菱車の「ゴロゴロ」）</td><td>使うか（犬電の仕様には記載なし）</td></tr>
+</table></div>
+<h3>ジョイント音の車軸の位置</h3>
+<p>シンセは20m車（台車中心間13.8m・軸距2.1m）で、聞き手のいる台車の中心から見た位置を持っています。犬電の車両（連結面間18,000mm・台車中心間12,000mm・軸距2,100mm。台車中心から連結面まで3,000mm）に直すと次のとおりです。</p>
+<div class="tbl"><table>
+<tr><th>車軸</th><th>シンセ（20m車）</th><th>犬電（18m車）</th><th>相対音量</th></tr>
+<tr><td>前の車両の後ろ台車</td><td class="k">+7.25 / +5.15 m</td><td class="k">+7.05 / +4.95 m</td><td class="k">0.5</td></tr>
+<tr><td>自車の近い台車</td><td class="k">+1.05 / −1.05 m</td><td class="k">+1.05 / −1.05 m</td><td class="k">1</td></tr>
+<tr><td>自車の遠い台車</td><td class="k">−12.75 / −14.85 m</td><td class="k">−10.95 / −13.05 m</td><td class="k">0.38</td></tr>
+</table></div>
+
+<h2>5. 犬電の車両に当てはめた値</h2>
+<div class="tbl"><table>
+<tr><th>項目</th><th>犬電の値（車両仕様）</th><th>シンセでの扱い</th></tr>
+<tr><td>ギア比・車輪径・極対数</td><td>5.93（83:14）・860mm・（誘導電動機 4極を仮定）</td><td>京急系の車種と同じ。k ＝ 1.219 Hz/(km/h)：60km/h で回転子 73Hz、120km/h で 146Hz</td></tr>
+<tr><td>加速</td><td>起動 3.3km/h/s、定出力 60km/h〜、特性域 100km/h〜</td><td><code>a0: 3.3, v1: 60, v2: 100</code></td></tr>
+<tr><td>最高速度</td><td>営業 120km/h、設計 130km/h</td><td><code>vmax: 120</code>（試運転で 130 まで出すなら 130）</td></tr>
+<tr><td>減速</td><td>常用最大 4.0km/h/s（B1〜B6）、非常 4.5km/h/s</td><td>シンセは B1〜B4。B6 ＝ 4.0 になるよう段を割り直し、非常を足す</td></tr>
+<tr><td>マスコン</td><td>ワンハンドル。手前から P3・P2・P1・N・B1〜B6・非常</td><td>シンセは P1〜P4。P3 を全力行にする</td></tr>
+<tr><td>電圧が最大になる周波数（fBase）</td><td>定出力域が 60km/h から</td><td>おおよそ 回転子 73Hz ＋ すべり ≒ 75Hz。京急系の車種は 55〜60Hz（v1 が 45km/h）なので、<strong>そのまま使うとモードの切り替わる速度が犬電の性能と合わない</strong>。fBase と、変調率で持っている境目を 75Hz 基準に直す</td></tr>
+<tr><td>電動機の数</td><td>190kW。3000・4000系は 1C4M、5000・6000系は 1C2M（0.5M）</td><td>シンセは1台ぶんの音。0.5M の車両は電動台車が1台なので、聞く位置（電動台車の上か付随台車の上か）で音量を変える余地がある</td></tr>
+</table></div>
+
+<h3>系列ごとの音 <span class="tag y">2026-11-23 決定</span></h3>
+<p>全系列とも日立の型にそろえ、年代の順に並べました（4000系は2026-11-23 に東急5050系の形へ変更）（車両仕様の「<a href="spec.html#shubetsu">制御装置の型と走行音</a>」にも書いてあります）。3000系は2003年製から3レベルIGBTに替わります。シンセの中で近い車種と、犬電に合わせて直すところを並べます。</p>
+<div class="tbl"><table>
+<tr><th>系列</th><th>製造</th><th>型</th><th>シンセの中で近い車種</th><th>犬電に合わせて決める・直すところ</th></tr>
+<tr><td>3000系 前期</td><td>1990〜2000年</td><td>日立GTO後期型（H2G-4）</td><td>京王8000系 日立GTO（<code>keio8000g</code>）</td><td>モードを切り替える周波数（<code>steps</code>）は資料どおりの並びのまま、犬電の fBase に合わせて置き直す</td></tr>
+<tr><td>3000系 後期</td><td>2003〜2007年</td><td>日立3レベルIGBT（H3I-2）</td><td>223系2000番台 日立（<code>jrw223</code>）</td><td>主電動機の音（<code>whine</code>）と車体の共鳴（<code>body</code>）は223系の録音に合わせた値なので、使うかどうか。約38km/hからの3パルスは、切替角で作る形（変調率0.771より下の電圧を出せない）の手前に、三角波と比べる同期3パルスを足した（2026-11-23）</td></tr>
+<tr><td>4000系</td><td>2008〜2014年</td><td>日立2レベルIGBT（H2I-2）</td><td>東急5050系（<code>tokyu5050</code>。2011年度以降のランダム変調の型）</td><td>東急5050系の並び（非同期 → 広域3パルス → 1パルス）を犬電の性能向けにした（2026-11-23 本人「H2I-2にしたいので5050系の形」）。切り替えの位置は fBase の比（1.24倍）、キャリアは1.1倍（1.24倍だと最後が約1,860Hzで IGBT としては高すぎるため）。800Hz・ランダム ±8% → 約760Hz → 約46〜53km/hで1,650Hzへ急上昇 → 広域3パルス（変調率0.886）→ 約59km/hで1パルス。急上昇の手前の比は約13（実車は約15）。非同期が約53km/hまで続くので「40km/h弱」の決めからは外れる。全電気ブレーキで、止まるまで回生する（止まる直前は東急5050系と同じくインバータ周波数4.5Hzより下でキャリアを200Hzに下げる）。2012年製（4014F〜4016F・4053F・4054F）は新製時から、それより前の製造分はのちのソフトウェア更新で対応し、いまは全車が全電気ブレーキ（2026-11-23 本人）</td></tr>
+<tr><td>5000系</td><td>2015〜2020年</td><td>日立2レベルIGBT（H2I-3。9パルスを挟む並びに合わせて2026-11-23 に H2I-2 から直した）</td><td>東急5050系（<code>tokyu5050</code>。2011年度以降のランダム変調の型）</td><td>非同期のキャリア 1050Hz（4000系より高くして差を出す）に、±5%のランダム変調（<code>spread: 0.05</code>。2026-11-23。前は ±5%・毎秒8回の周期的な揺らし）。キャリアは上げない。約34km/hで9パルス、約51km/h（変調率0.86）で広域3パルス、約59km/hで1パルス（2026-11-23 本人。9パルスは「少し早めて」約34km/hに。広域3パルスはいったん約47km/h（0.79、電流のひずみ約14%）にしたあと、0.86（約10%）に戻した）。9パルスは、のちのソフトウェア更新で最適化パルス（<code>h9</code>。電流の高調波が最小になる切替角の表。日立の新しい型）に切り替えた（2026-11-23 本人「9Pを静音化」。三角波比較の9パルスより電流のひずみが約5.7% → 約3〜4%）。</td></tr>
+<tr><td>6000系</td><td>2021年〜</td><td>日立ハイブリッドSiC</td><td>京王8000系 機器更新車（<code>keio8000</code>）</td><td>1050Hz・ランダム変調の幅3%のまま。9パルス・広域3パルスへ入る変調率は fBase に合わせて置き直す。9パルスは新製時から最適化パルス（<code>h9</code>。2026-11-23 本人「9Pを静音化」）。</td></tr>
+</table></div>
+<p class="note">どの系列も、モードの境目は上の fBase（約75Hz）に合わせて直します。そのままだと、犬電の性能（定出力60km/hから）より低い速度で1パルス・広域3パルスに入ります。</p>
+
+<h2>6. 運転台・走行音のページに使うときの方針</h2>
+<h3>そのまま使えるもの</h3>
+<ul>
+<li>音を作る部分（<code>vvvfFactory()</code> の中：<code>PRESETS</code>・<code>pattern</code>・<code>Engine</code>）。画面に頼っておらず、<code>module.exports</code> にも対応しています。AudioWorklet へは関数の文字列をそのまま Blob にして読み込み、使えない環境では ScriptProcessor に切り替えています。</li>
+<li>画面とのやりとりは <code>{t: 'notch' | 'preset' | 'tone' | 'noise' | 'roll' | 'joint' | 'jointLen' | 'point', v}</code> のメッセージだけで、音を作る側から 8回に1回 状態（速度・周波数・キャリア・モード・変調率）が返ってきます。運転台の計器はこの状態で動かせます。</li>
+<li>スペクトログラム・パターン図・電圧波形の描き方。</li>
+</ul>
+<h3>犬電に合わせて足す・直すもの</h3>
+<ol>
+<li>系列ごとの車種の表（上の「系列ごとの音」）を作り、fBase・境目を直す。</li>
+<li>マスコンを P1〜P3・N・B1〜B6・非常にする。運転台の仕様では左手のワンハンドルで、手前に引くと力行。</li>
+<li>走行抵抗をダイヤ（<code>dia2/inuden.toml</code> の <code>[vehicle] resistance</code>）の式にそろえる。</li>
+<li>ジョイント音の車軸の位置を18m車にする。</li>
+<li>線路：駅の位置・制限速度は <code>dia2/inuden.toml</code> の路線データ、分岐器の位置は配線図から取れる。ダイヤの列車（<code>dia2/out/thinM/joint_b</code>）を選んで、その時刻と停車駅で運転する形にできる。</li>
+<li>運転台の表示（車両仕様の「運転台・保安装置」）：指針式（3000・4000系）とグラスコックピット（5000・6000系）、ATC の現在速度・許容速度・予告速度、TASC・ORP・EB・エアセクション。どこまで再現するかを決める。</li>
+</ol>
+<h3>決める必要があること</h3>
+<ul>
+<li>5000系のランダム変調の幅（いまは ±5%）。6000系（1050Hz・±3%）と同じキャリアなので、聞き分けられるかを確かめる。</li>
+<li>レールの継ぎ目：2026-11-23 に「いったんなし」と決めた（ロングレールと同じ扱いで、ジョイント音は鳴らさない。<code>jointLen: 0</code>）。分岐器の音は別。</li>
+<li>運転台のページでどこまで扱うか：音と計器だけか、路線を走らせるか、ATC の速度照査やブレーキの介入までか。</li>
+</ul>
+
+<h2>出典</h2>
+<ul>
+<li>VVVFシンセ：<a href="https://claude.ai/artifact/UyDxN3MjgC3vigmqjUj4T8">https://claude.ai/artifact/UyDxN3MjgC3vigmqjUj4T8</a>（写し <code>vehicle/source/vvvf_synth.html</code>、1805行）。ページの注記では、非同期キャリアとモードの順序は公開されている走行音解析の記述（<a href="https://vvvfdb.stars.ne.jp/analysis/hitachi.html">VVVF名鑑 日立製作所</a>・<a href="https://vvvfdb.stars.ne.jp/analysis/toyo.html">東洋電機製造</a>）に合わせ、切替の速度・ランダム変調の幅・加減速性能は推定値です。</li>
+<li>犬電の車両：<a href="spec.html">犬電 車両仕様</a>（Claude Docs「犬村電鉄 車種別仕様」の写し）。</li>
+<li>犬電のダイヤの走行計算：<code>dia2/runtime.py</code>・<code>dia2/inuden.toml</code> の <code>[vehicle]</code>。</li>
+</ul>
+<p class="note">「VVVF音再現サイト」「犬電車両仕様の決定」のチャットそのものはこの環境から読めないため、それぞれのチャットで作られた Artifact（VVVFシンセ、車種別仕様・車両基本寸法の Docs）を元にしています。チャットの中だけで決まって Artifact に入っていないことがあれば、このページには入っていません。</p>
+</div>
+</body>
+</html>
