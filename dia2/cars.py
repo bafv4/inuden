@@ -42,11 +42,20 @@ def legs(cfg, t):
     cc = cfg.raw["cars"]; sp = cc["split_at"]; bx = cc["beyond"]
     main = [s for s, _ in next(L for L in cfg.raw["line"] if L["name"] == "本線")["stations"]]
     far = set(main[main.index(bx) + 1:])
-    goes = any(x in far for x in t.route)
-    if goes and sp in t.route[1:-1]:
+    goes = any(x in far for x in t.route); stm = set(cc.get("split_terminals", []))
+    if sp in t.route[1:-1] and (goes or t.o in stm or t.d in stm):      # 犬塚より先へ直通する列車と、split_terminals（犬塚）を発着する列車は split_at（新狛野）で2つ
         i = t.route.index(sp); a, b = t.route[:i + 1], t.route[i:]
         return [(a, any(x in far for x in a)), (b, any(x in far for x in b))]
     return [(t.route, goes)]
+
+
+def train_key(t): return f"{t.kind} {t.o}{fmt(t.dep(t.o))}→{t.d}"
+
+
+def goes_far(cfg, t):
+    cc = cfg.raw["cars"]; bx = cc["beyond"]
+    main = [s for s, _ in next(L for L in cfg.raw["line"] if L["name"] == "本線")["stations"]]
+    return any(x in set(main[main.index(bx) + 1:]) for x in t.route)
 
 
 def need(cfg, t):
@@ -70,18 +79,24 @@ def assign(cfg, ch):
     seq = []                       # (列車, 区間の番号, 経路, 最小, 最大, この区間の前で両数を変えてよいか, 増やしてよいか)
     for k, t in enumerate(ch):
         lo, hi = need(cfg, t)
-        for j, (r, far) in enumerate(legs(cfg, t)):
+        lg = legs(cfg, t)
+        for j, (r, far) in enumerate(lg):
             h = min(hi, mb) if far else hi
+            if len(lg) > 1 and "軒屋" not in r and lo > cc["base"]: lo_ = cc["base"]      # ラッシュの両数は軒屋側の区間に当てる（新狛野〜犬塚は日中の両数でよい）
+            else: lo_ = lo
             can = (j > 0) or (k > 0 and t.o in at)
+            if j > 0 and not goes_far(cfg, t) and t.dir not in cc.get("split_dirs", ["D", "U"]): can = False     # 犬塚を発着する列車は、split_dirs の向き（下り）だけ新狛野で変える
+            if j > 0 and not goes_far(cfg, t) and train_key(t) in set(cc.get("split_skip", [])): can = False     # 新狛野で作業の時間が取れない列車（hybrid.py が調べる）は、新狛野で変えない
             tm = t.dep(r[0])
             up = can and (tm >= ja or r[0] in depots)
-            seq.append((t, j, r, lo if (not far or lo <= h) else h, h, can, up))
+            seq.append((t, j, r, lo_ if (not far or lo_ <= h) else h, h, can, up))
     INF = float("inf"); best = [{c: (c * km(cfg, seq[0][2]), None) for c in C if seq[0][3] <= c <= seq[0][4]}]
     for i in range(1, len(seq)):
         t, j, r, lo, hi, can, up = seq[i]; row = {}; d = km(cfg, r)
         for c in C:
             if not (lo <= c <= hi): continue
-            opts = [(v[0] + (0 if p == c else cost_ch + (0 if c < p or up else ej)), p) for p, v in best[-1].items() if p == c or can]
+            cx = cc.get("change_cost_at", {}).get(r[0], cost_ch)        # 駅ごとの増結・切り離しの重さ（車庫のとなりの新狛野は軽く）
+            opts = [(v[0] + (0 if p == c else cx + (0 if c < p or up else ej)), p) for p, v in best[-1].items() if p == c or can]
             if opts: v, p = min(opts); row[c] = (v + c * d, p)
         best.append(row)
         if not row: return None, seq

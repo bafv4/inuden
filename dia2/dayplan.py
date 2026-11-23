@@ -38,7 +38,8 @@ def from_rec(cfg, rt, r):
 def save_day(folder, cfg_path, trains, extra=None):
     """列車には保存の順に番号（id）を振り、折返しの相手を名指ししている列車（src）はその番号で残す"""
     os.makedirs(folder, exist_ok=True)
-    shutil.copy(cfg_path, os.path.join(folder, os.path.basename(cfg_path)))
+    dst = os.path.join(folder, os.path.basename(cfg_path))
+    if os.path.abspath(dst) != os.path.abspath(cfg_path): shutil.copy(cfg_path, dst)
     order = sorted(trains, key=lambda t: (t.dep(t.o), t.dir, t.kind)); idx = {id(t): i for i, t in enumerate(order)}
     recs = []
     for i, t in enumerate(order):
