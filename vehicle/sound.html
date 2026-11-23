@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>犬電 走行音</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* 運転台モニタの世界で統一（単一テーマ）。力行はシアン、制動はアンバーで読み分ける。
+     レイアウト：1カラム。計器 → マスコン → スペクトログラム → パターン図 の順に上から操作できる。 */
+  color-scheme: dark;
+  --bg: #0d1820;
+  --panel: #142530;
+  --line: #27424f;
+  --ink: #e4eeec;
+  --muted: #8ca5aa;
+  --power: #4ccbdc;
+  --brake: #f2a640;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  --font-num: "Chakra Petch", "Zen Kaku Gothic New", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.6;
+}
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.cols, .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* デスクトップ幅：左に操作、右に波形と図 */
+@media (min-width: 1000px) {
+  main { max-width: 1320px; padding: 24px 24px 48px; }
+  .cols { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .col-right { position: sticky; top: 16px; }
+  .cols #wave { height: 500px; }
+}
+h1 { font-size: 22px; line-height: 1.3; margin: 0; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 13px; margin: 0; font-weight: 500; color: var(--muted); letter-spacing: .04em; }
+p { margin: 0; }
+.lead { color: var(--muted); font-size: 14px; }
+header { display: flex; flex-direction: column; gap: 4px; }
+
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* 車種 */
+.presets { display: flex; flex-direction: column; gap: 4px; }
+.presets label { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: .04em; }
+.presets select {
+  width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--power);
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; font-weight: 500;
+}
+.about { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.about strong { color: var(--ink); font-weight: 500; }
+.tag {
+  display: inline-block; font-family: var(--font-num); font-size: 12px; color: var(--power);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-left: 6px; vertical-align: 1px;
+}
+
+/* 計器 */
+.cab {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+}
+.cab-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.speed { font-family: var(--font-num); font-weight: 600; font-size: 56px; line-height: .95; font-variant-numeric: tabular-nums; }
+.speed small { font-size: 15px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.mode {
+  font-size: 14px; font-weight: 700; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+}
+.mode[data-kind="async"] { color: var(--bg); background: var(--power); border-color: var(--power); }
+.mode[data-kind="sync"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.mode[data-braking="true"]:not([data-kind="off"]) { background: var(--brake); border-color: var(--brake); }
+.vals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vals div { display: flex; flex-direction: column; border-left: 2px solid var(--line); padding-left: 10px; }
+.vals .k { font-size: 12px; color: var(--muted); }
+.vals b { font-family: var(--font-num); font-weight: 500; font-size: 22px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.vals b i { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 3px; }
+
+/* マスコン */
+.mascon { display: flex; flex-direction: column; gap: 8px; }
+.mascon-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 500; }
+.mascon-head .b { color: var(--brake); }
+.mascon-head .p { color: var(--power); }
+.notches { display: grid; grid-template-columns: repeat(11, 1fr); gap: 3px; }
+.notches button[data-n="-7"] { font-size: 12px; }
+.notches button {
+  min-height: 56px; padding: 0; border-radius: 6px; border: 1px solid var(--line); background: var(--panel);
+  font-family: var(--font-num); font-weight: 600; font-size: 15px; color: var(--muted);
+}
+.notches button[data-n^="-"] { border-bottom: 3px solid var(--brake); }
+.notches button[data-n="0"] { border-bottom: 3px solid var(--muted); }
+.notches button:not([data-n^="-"]):not([data-n="0"]) { border-bottom: 3px solid var(--power); }
+.notches button[aria-pressed="true"] { color: var(--bg); background: var(--ink); border-color: var(--ink); }
+.notches button[aria-pressed="true"][data-n^="-"] { background: var(--brake); border-color: var(--brake); }
+.notches button[aria-pressed="true"]:not([data-n^="-"]):not([data-n="0"]) { background: var(--power); border-color: var(--power); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.demo-set summary { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: .04em; min-height: 36px; display: flex; align-items: center; cursor: pointer; }
+.demo-set summary::before { content: '▸'; margin-right: 6px; }
+.demo-set[open] summary::before { content: '▾'; }
+.demo-set summary::-webkit-details-marker { display: none; }
+.demo-set .sliders label { min-height: 46px; }
+.btn {
+  min-height: 44px; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--panel); font-weight: 500; font-size: 14px;
+}
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 700; }
+.hint { font-size: 12px; color: var(--muted); }
+@media (hover: none) { .hint.kbd { display: none; } }
+.error { font-size: 13px; color: var(--brake); }
+.error:empty { display: none; }
+
+/* 図 */
+.fig { display: flex; flex-direction: column; gap: 6px; }
+.fig-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fig-head span { font-size: 12px; color: var(--muted); font-family: var(--font-num); }
+.plot { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #081118; }
+.plot canvas { display: block; width: 100%; }
+#spec { height: 170px; }
+#pat { height: 190px; }
+#wave { height: 360px; }
+.tracelabel { position: absolute; left: 8px; font-size: 11px; color: var(--muted); pointer-events: none; text-shadow: 0 0 3px #081118, 0 0 3px #081118; }
+.axis { position: absolute; left: 6px; font-family: var(--font-num); font-size: 11px; color: var(--muted); pointer-events: none; transform: translateY(-50%); text-shadow: 0 0 3px #081118, 0 0 3px #081118; }
+.empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); pointer-events: none; }
+.empty[hidden] { display: none; }
+
+/* 音色 */
+.tone { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); padding-top: 12px; }
+.tones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tones button {
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 9px 2px; min-height: 44px; font-size: 13px; font-weight: 500; color: var(--muted);
+}
+.tones button[aria-pressed="true"] { background: var(--panel); border-color: var(--power); color: var(--ink); }
+.sliders { display: flex; flex-direction: column; }
+.sliders label { display: grid; grid-template-columns: 84px 1fr 72px; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; }
+.sliders input[type="range"] { width: 100%; }
+.sliders select {
+  grid-column: 2 / 4; width: 100%; min-height: 40px; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); font: inherit; font-size: 14px;
+}
+.track .one {
+  background: transparent; border: 1px solid var(--line); border-radius: 6px;
+  padding: 9px 12px; min-height: 44px; font-size: 14px; font-weight: 500; color: var(--ink);
+}
+.track .one:active { background: var(--panel); border-color: var(--power); }
+.sliders output { font-family: var(--font-num); font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* 設定 */
+.opts { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; font-size: 14px; }
+.opts label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+input[type="range"] { width: 150px; accent-color: var(--power); }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--power); }
+
+footer p { max-width: 80ch; }
+footer { border-top: 1px solid var(--line); padding-top: 12px; font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+footer a { color: var(--power); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>犬電 走行音</h1>
+    <p class="lead">犬電の3000系〜6000系の制御装置の音を、マスコンを動かして聞くためのページです。録音は使わず、三相PWMの波形をその場で計算して磁励音にしています（<a href="vvvf_study.html" style="color:var(--power)">仕組み</a>・<a href="spec.html" style="color:var(--power)">車両仕様</a>）。</p>
+  </header>
+
+  <div class="cols">
+  <div class="col col-left">
+  <section aria-label="車種">
+    <div class="presets"><label for="presetSel">系列</label><select id="presetSel"></select></div>
+  </section>
+  <div class="about" id="about"></div>
+
+  <section class="cab" aria-label="計器">
+    <div class="cab-top">
+      <div class="speed"><span id="speed">0</span><small>km/h</small></div>
+      <div class="mode" id="mode" data-kind="off">停止</div>
+    </div>
+    <div class="vals">
+      <div><span class="k">キャリア</span><b><span id="fc">—</span><i>Hz</i></b></div>
+      <div><span class="k">インバータ</span><b><span id="finv">—</span><i>Hz</i></b></div>
+      <div><span class="k">変調率</span><b><span id="mod">—</span><i>%</i></b></div>
+    </div>
+  </section>
+
+  <section class="mascon" aria-label="マスコン">
+    <div class="mascon-head"><span class="b">◀ 制動</span><span class="p">力行 ▶</span></div>
+    <div class="notches" id="notches"></div>
+    <div class="actions">
+      <button class="btn primary" id="power" type="button">音を出す</button>
+      <button class="btn" id="demo" type="button">デモ走行</button>
+      <span class="hint kbd">キーボードは ← → でノッチ操作</span>
+    </div>
+    <details class="demo-set" open>
+      <summary>デモ走行の設定</summary>
+      <div class="sliders">
+        <label for="demoV"><span>到達速度</span>
+          <select id="demoV">
+            <option value="40">40 km/h</option>
+            <option value="60">60 km/h</option>
+            <option value="80" selected>80 km/h</option>
+            <option value="100">100 km/h</option>
+            <option value="120">120 km/h</option>
+          </select>
+        </label>
+        <label for="demoP2"><span>P1の時間</span>
+          <select id="demoP2">
+            <option value="0.5">0.5 秒</option>
+            <option value="1">1 秒</option>
+            <option value="1.5" selected>1.5 秒</option>
+            <option value="2">2 秒</option>
+            <option value="3">3 秒</option>
+            <option value="5">5 秒</option>
+          </select>
+        </label>
+        <label for="demoP3"><span>P2の時間</span>
+          <select id="demoP3">
+            <option value="0">なし（P1からP3へ）</option>
+            <option value="0.5">0.5 秒</option>
+            <option value="0.7" selected>0.7 秒</option>
+            <option value="1">1 秒</option>
+            <option value="2">2 秒</option>
+            <option value="3">3 秒</option>
+          </select>
+        </label>
+        <label for="demoB2"><span>B3へ弱める</span>
+          <select id="demoB2">
+            <option value="0">弱めない（B5のまま停止）</option>
+            <option value="5">5 km/h 以下</option>
+            <option value="10" selected>10 km/h 以下</option>
+            <option value="15">15 km/h 以下</option>
+            <option value="20">20 km/h 以下</option>
+            <option value="30">30 km/h 以下</option>
+          </select>
+        </label>
+      </div>
+    </details>
+    <p class="error" id="error" role="alert"></p>
+  </section>
+
+  <section class="tone" aria-label="音色">
+    <h2>音色（近いものを選んで微調整）</h2>
+    <div class="tones" id="tones"></div>
+    <p class="hint" id="toneNote"></p>
+    <div class="sliders">
+      <label for="lp"><span>高音カット</span><input type="range" id="lp" min="0" max="100"><output id="lpV" for="lp"></output></label>
+      <label for="hp"><span>低音カット</span><input type="range" id="hp" min="0" max="100"><output id="hpV" for="hp"></output></label>
+      <label for="rev"><span>響き</span><input type="range" id="rev" min="0" max="50"><output id="revV" for="rev"></output></label>
+      <label for="nz"><span>歯車音</span><input type="range" id="nz" min="0" max="100"><output id="nzV" for="nz"></output></label>
+      <label for="rl"><span>転動音</span><input type="range" id="rl" min="0" max="100"><output id="rlV" for="rl"></output></label>
+    </div>
+  </section>
+
+  <section class="tone track" aria-label="線路の音">
+    <h2>線路の音</h2>
+    <div class="sliders">
+      <label for="jt"><span>ジョイント音</span><input type="range" id="jt" min="0" max="100" value="50"><output id="jtV" for="jt"></output></label>
+      <label for="jl"><span>継ぎ目の間隔</span>
+        <select id="jl">
+          <option value="0" selected>なし（ロングレール）</option>
+          <option value="10">10 m</option>
+          <option value="20">20 m</option>
+          <option value="25">25 m（定尺レール）</option>
+          <option value="50">50 m</option>
+        </select>
+      </label>
+    </div>
+    <button type="button" id="pt" class="one">ポイントを通過</button>
+    <p class="hint">走行中に押すと、分岐器を渡る音が1回鳴ります。音量は「ジョイント音」と共通です。</p>
+  </section>
+
+  <section class="opts" aria-label="設定">
+    <label for="vol">音量 <input type="range" id="vol" min="0" max="100" value="85"></label>
+  </section>
+  </div>
+  <div class="col col-right">
+  <section class="fig">
+    <div class="fig-head"><h2>電圧波形</h2><span id="waveSpan">—</span></div>
+    <div class="plot">
+      <canvas id="wave"></canvas>
+      <span class="tracelabel" style="top:4px" id="lblCar">搬送波と信号波（U相）</span>
+      <span class="tracelabel" style="top:calc(25% + 4px)">U相の出力電圧</span>
+      <span class="tracelabel" style="top:calc(50% + 4px)">U−V 線間電圧</span>
+      <span class="tracelabel" style="top:calc(75% + 4px)">実電圧（モーターの相電圧と、その基本波）</span>
+      <div class="empty" id="waveEmpty">音を出して力行または制動すると、波形が出ます</div>
+    </div>
+  </section>
+
+  <section class="fig">
+    <div class="fig-head"><h2>スペクトログラム</h2><span>0–4 kHz</span></div>
+    <div class="plot">
+      <canvas id="spec"></canvas>
+      <span class="axis" style="top:25%">3k</span>
+      <span class="axis" style="top:50%">2k</span>
+      <span class="axis" style="top:75%">1k</span>
+      <div class="empty" id="specEmpty">音を出すと、ここに音の成分が流れます</div>
+    </div>
+  </section>
+
+  <section class="fig">
+    <div class="fig-head"><h2>スイッチング周波数のパターン（フル力行時）</h2><span>Hz / km/h</span></div>
+    <div class="plot"><canvas id="pat"></canvas></div>
+  </section>
+  </div>
+  </div>
+
+  <footer>
+    <p>音の割り振りは2026-11-23に決めたもの（3000系 前期 日立GTO・後期 日立3レベルIGBT、4000系 日立2レベルIGBT（東急5050系の形）、5000系 日立2レベルIGBT、6000系 日立ハイブリッドSiC）です。実在車両の装置そのものではなく、その型に近い音です。</p>
+    <p>性能は犬電の値（起動加速度3.3km/h/s、定出力60km/hから、特性域100km/hから、最高120km/h、常用最大減速度4.0km/h/s、非常4.5km/h/s）です。マスコンは P1〜P3・N・B1〜B6・非常で、走行抵抗はダイヤ（dia2）と同じ式です。</p>
+    <p>モードの境目は、元にした車種の値を犬電の性能（電圧が最大になる周波数75Hz）に合わせて置き直した推定値です。5000系のランダム変調の幅（±5%）は案です。レールの継ぎ目は、いったんなしにしています。</p>
+    <p>音を作る部分は「VVVFシンセ」のものをそのまま使っています（vehicle/vvvf_engine.js）。iPhoneで音が出ないときは、消音モードを解除してください。</p>
+  </footer>
+</main>
+
+<script src="vvvf_engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  var lib = vvvfFactory();
+  var PRESETS = lib.PRESETS, pattern = lib.pattern;
+  var $ = function (id) { return document.getElementById(id); };
+  var MODE_LABEL = { async: '非同期', p9: '9パルス', w3: '広域3パルス', p1: '1パルス', h9: '9パルス', h5: '5パルス', p5: '5パルス', p3: '3パルス', p15: '15パルス', p21: '21パルス', p27: '27パルス', p45: '45パルス', p11: '11パルス', p7: '7パルス', c15: '15パルス', c13: '13パルス', c11: '11パルス', c9: '9パルス', c7: '7パルス', cw7: '広域7パルス', cw5: '広域5パルス', dip: '非同期・ダイポーラ', uni: '非同期・ユニポーラ', p3l: '3パルス', p3u: '3パルス', p1l: '1パルス' };
+  var CHART_LABEL = { async: '非同期', p9: '9P', w3: '広域3P', p1: '1P', h9: '9P', h5: '5P', p5: '5P', p3: '3P', p15: '15P', p21: '21P', p27: '27P', p45: '45P', p11: '11P', p7: '7P', c15: '15P', c13: '13P', c11: '11P', c9: '9P', c7: '7P', cw7: '広7P', cw5: '広5P', dip: 'ダイポーラ', uni: 'ユニポーラ', p3l: '3P', p3u: '3P', p1l: '1P' };
+  var ASYNC = { async: 1, dip: 1, uni: 1 };
+
+  var presetId = 'inu3000a', notch = 0, vol = 0.85;
+  var ctx = null, node = null, analyser = null, gain = null, send = null, started = false;
+  var st = { v: 0, f: 0, fc: 0, mode: 'off', M: 0, notch: 0, braking: false };
+  var demo = null;
+  var TONES = {
+    cabin: { name: '車内', note: '東急5050系の車内録音を解析し、インバータ音と歯車音の大きさを合わせた音です。高音と転動音は控えめにしています。', model: 0, hp: 80, lp: 1960, eq: [[600, 0.8, 7], [2150, 3, -5], [2900, 1.5, 6]], rev: 24, noise: 100, roll: 16, gain: 1 },
+    under: { name: '床下', note: '電磁力モデル。主電動機の共鳴を強め、走行音を控えめにした明るい音です。', model: 0, hp: 180, lp: 6000, eq: [[1250, 1.1, 7], [2700, 1.8, 5]], rev: 8, noise: 40, roll: 10, gain: 3 },
+    current: { name: '電流波形', note: '相電流の高調波をそのまま音にしています。', model: 1, hp: 200, lp: 4500, eq: [[1250, 1.1, 3.5], [2700, 1.8, 2.5]], rev: 10, noise: 15, roll: 5, gain: 3 },
+    voltage: { name: '電圧波形', note: 'PWM電圧の高調波をそのまま音にしています。硬めの音です。', model: 2, hp: 150, lp: 8000, eq: [], rev: 0, noise: 0, roll: 0, gain: 2.6 }
+  };
+  var toneId = 'cabin', tone = {}, wet = null;
+  var scope = null, scopeNew = false;
+
+  /* ---------- 車種 ---------- */
+  var presetSel = $('presetSel');
+  var GROUPS = [
+    ['犬電', ['inu3000a', 'inu3000b', 'inu4000', 'inu5000', 'inu6000']]
+  ];
+  GROUPS.forEach(function (g) {
+    var og = document.createElement('optgroup'); og.label = g[0];
+    g[1].forEach(function (id) {
+      if (!PRESETS[id]) return;
+      var o = document.createElement('option'); o.value = id; o.textContent = PRESETS[id].short; og.appendChild(o);
+    });
+    presetSel.appendChild(og);
+  });
+  presetSel.addEventListener('change', function () { setPreset(presetSel.value); });
+  function setPreset(id) {
+    presetId = id; demo = null; notch = 0;
+    st = { v: 0, f: 0, fc: 0, mode: 'off', M: 0, notch: 0, braking: false };
+    scope = null; scopeNew = true;
+    if (send) send({ t: 'preset', v: id });
+    var p = PRESETS[id];
+    presetSel.value = id;
+    $('about').innerHTML = '';
+    var l1 = document.createElement('div'), s = document.createElement('strong'), tag = document.createElement('span');
+    s.textContent = p.label; tag.className = 'tag'; tag.textContent = p.cls;
+    l1.appendChild(s); l1.appendChild(tag);
+    var l2 = document.createElement('div'); l2.textContent = p.seq;
+    var l3 = document.createElement('div'); l3.textContent = p.note;
+    $('about').appendChild(l1); $('about').appendChild(l2); $('about').appendChild(l3);
+    syncNotchUI(); drawPattern(); updateDemoLabel();
+  }
+
+  /* ---------- 音色 ---------- */
+  var toneBox = $('tones');
+  Object.keys(TONES).forEach(function (id) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.textContent = TONES[id].name; b.dataset.id = id;
+    b.addEventListener('click', function () { setTone(id); });
+    toneBox.appendChild(b);
+  });
+  function lpHz(sv) { return 800 * Math.pow(10, sv / 100); }
+  function hpHz(sv) { return 80 * Math.pow(10, sv / 100); }
+  function toneMsg() { return { model: tone.model, hp: tone.hp, lp: tone.lp, eq: tone.eq, gain: tone.gain }; }
+  function applyTone() {
+    $('lpV').textContent = Math.round(tone.lp / 10) * 10 + ' Hz';
+    $('hpV').textContent = Math.round(tone.hp / 5) * 5 + ' Hz';
+    $('revV').textContent = Math.round(tone.rev) + ' %';
+    $('nzV').textContent = Math.round(tone.noise) + ' %';
+    $('rlV').textContent = Math.round(tone.roll) + ' %';
+    if (send) { send({ t: 'tone', v: toneMsg() }); send({ t: 'noise', v: tone.noise / 100 }); send({ t: 'roll', v: tone.roll / 100 }); }
+    if (wet) wet.gain.value = tone.rev / 100 * 1.6;
+  }
+  function setTone(id) {
+    toneId = id; var t = TONES[id];
+    tone = { model: t.model, hp: t.hp, lp: t.lp, eq: t.eq, rev: t.rev, noise: t.noise, roll: t.roll, gain: t.gain };
+    Array.prototype.forEach.call(toneBox.children, function (b) { b.setAttribute('aria-pressed', b.dataset.id === id ? 'true' : 'false'); });
+    $('toneNote').textContent = t.note;
+    $('lp').value = Math.round(100 * Math.log10(t.lp / 800));
+    $('hp').value = Math.round(100 * Math.log10(t.hp / 80));
+    $('rev').value = t.rev;
+    $('nz').value = t.noise;
+    $('rl').value = t.roll;
+    applyTone();
+  }
+  $('lp').addEventListener('input', function (e) { tone.lp = lpHz(+e.target.value); applyTone(); });
+  $('hp').addEventListener('input', function (e) { tone.hp = hpHz(+e.target.value); applyTone(); });
+  $('rev').addEventListener('input', function (e) { tone.rev = +e.target.value; applyTone(); });
+  $('nz').addEventListener('input', function (e) { tone.noise = +e.target.value; applyTone(); });
+  $('rl').addEventListener('input', function (e) { tone.roll = +e.target.value; applyTone(); });
+
+  /* ---------- 線路の音（音色の切替とは独立） ---------- */
+  var jointLv = 50, jointLen = 0;
+  function applyTrack() {
+    $('jtV').textContent = jointLv + ' %';
+    if (send) { send({ t: 'joint', v: jointLv / 100 }); send({ t: 'jointLen', v: jointLen }); }
+  }
+  $('jt').addEventListener('input', function (e) { jointLv = +e.target.value; applyTrack(); });
+  $('jl').addEventListener('change', function (e) { jointLen = +e.target.value; applyTrack(); });
+  $('pt').addEventListener('click', function () { if (send) send({ t: 'point' }); });
+  applyTrack();
+
+  /* ---------- マスコン ---------- */
+  var notchBox = $('notches');
+  for (var n = -7; n <= 3; n++) {
+    (function (n) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.dataset.n = String(n);
+      b.textContent = n < -6 ? '非常' : (n < 0 ? 'B' + (-n) : (n === 0 ? 'N' : 'P' + n));
+      b.setAttribute('aria-label', n < -6 ? '非常ブレーキ' : (n < 0 ? '制動' + (-n) : (n === 0 ? '惰行' : '力行' + n)));
+      b.addEventListener('click', function () { demo = null; updateDemoLabel(); startAudio(); setNotch(n); });
+      notchBox.appendChild(b);
+    })(n);
+  }
+  function syncNotchUI() {
+    Array.prototype.forEach.call(notchBox.children, function (b) { b.setAttribute('aria-pressed', b.dataset.n === String(notch) ? 'true' : 'false'); });
+  }
+  function setNotch(n) {
+    notch = Math.max(-7, Math.min(3, n));
+    if (send) send({ t: 'notch', v: notch });
+    syncNotchUI();
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    var d = (e.key === 'ArrowRight' || e.key === 'ArrowUp') ? 1 : (e.key === 'ArrowLeft' || e.key === 'ArrowDown') ? -1 : 0;
+    if (!d) return;
+    e.preventDefault(); demo = null; updateDemoLabel(); startAudio(); setNotch(notch + d);
+  });
+
+  /* ---------- 音声 ---------- */
+  function showError(msg) { $('error').textContent = msg; }
+  function startAudio() {
+    if (ctx) { if (ctx.state !== 'running') { ctx.resume().catch(function () {}); } updatePowerLabel(true); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { showError('このブラウザは Web Audio に対応していないため、音を出せません。'); return; }
+    try { ctx = new AC({ latencyHint: 'interactive' }); } catch (err) { ctx = new AC(); }
+    var p = ctx.resume(); if (p && p.catch) p.catch(function () {});
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096; analyser.smoothingTimeConstant = 0; analyser.minDecibels = -92; analyser.maxDecibels = -22;
+    gain = ctx.createGain(); gain.gain.value = vol;
+    analyser.connect(gain); gain.connect(ctx.destination);
+    // 残響：減衰するノイズをインパルス応答にして車内の響きの代わりにする
+    try {
+      var len = Math.floor(ctx.sampleRate * 0.45), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (var ch = 0; ch < 2; ch++) {
+        var dta = ir.getChannelData(ch), lpz = 0, sum = 0;
+        for (var i = 0; i < len; i++) {
+          lpz += ((Math.random() * 2 - 1) - lpz) * 0.35;
+          dta[i] = lpz * Math.exp(-i / (ctx.sampleRate * 0.085));
+          sum += dta[i] * dta[i];
+        }
+        var nrm = 1 / Math.sqrt(sum);
+        for (var j = 0; j < len; j++) dta[j] *= nrm;
+      }
+      var conv = ctx.createConvolver(); conv.normalize = false; conv.buffer = ir;
+      wet = ctx.createGain(); wet.gain.value = tone.rev / 100 * 1.6;
+      analyser.connect(conv); conv.connect(wet); wet.connect(gain);
+    } catch (err) { wet = null; }
+    updatePowerLabel(true);
+
+    var ready = function () {
+      node.connect(analyser);
+      send({ t: 'preset', v: presetId });
+      send({ t: 'tone', v: toneMsg() });
+      send({ t: 'noise', v: tone.noise / 100 });
+      send({ t: 'roll', v: tone.roll / 100 });
+      send({ t: 'joint', v: jointLv / 100 });
+      send({ t: 'jointLen', v: jointLen });
+      send({ t: 'notch', v: notch });
+      started = true; $('specEmpty').hidden = true;
+    };
+    var fallback = function () {
+      // AudioWorklet が使えない環境ではメインスレッドで合成する
+      var eng = new lib.Engine(ctx.sampleRate);
+      var sp = ctx.createScriptProcessor(2048, 1, 2);
+      sp.onaudioprocess = function (ev) {
+        eng.process(ev.outputBuffer.getChannelData(0), ev.outputBuffer.getChannelData(1));
+        st = eng.state();
+        scope = eng.scope(); scopeNew = true;
+      };
+      node = sp;
+      send = function (m) {
+        if (m.t === 'notch') eng.setNotch(m.v);
+        else if (m.t === 'preset') eng.setPreset(m.v);
+        else if (m.t === 'noise') eng.noise = m.v;
+        else if (m.t === 'roll') eng.roll = m.v;
+        else if (m.t === 'joint') eng.joint = m.v;
+        else if (m.t === 'jointLen') eng.jointLen = m.v;
+        else if (m.t === 'point') eng.point();
+        else if (m.t === 'tone') eng.setTone(m.v);
+      };
+      ready();
+    };
+    if (!ctx.audioWorklet) { fallback(); return; }
+    var code = 'var vvvfFactory=' + vvvfFactory.toString() + ';var Engine=vvvfFactory().Engine;' +
+      'class P extends AudioWorkletProcessor{constructor(){super();var e=this.e=new Engine(sampleRate);this.c=0;' +
+      'this.port.onmessage=function(ev){var m=ev.data;if(m.t==="notch")e.setNotch(m.v);else if(m.t==="preset")e.setPreset(m.v);else if(m.t==="noise")e.noise=m.v;else if(m.t==="roll")e.roll=m.v;else if(m.t==="joint")e.joint=m.v;else if(m.t==="jointLen")e.jointLen=m.v;else if(m.t==="point")e.point();else if(m.t==="tone")e.setTone(m.v);};}' +
+      'process(i,o){var out=o[0];this.e.process(out[0],out[1]||out[0]);if(++this.c>=8){this.c=0;var s=this.e.state();this.k=(this.k||0)+1;if(this.k>=3){this.k=0;s.scope=this.e.scope();}this.port.postMessage(s);}return true;}}' +
+      'registerProcessor("vvvf",P);';
+    var url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    ctx.audioWorklet.addModule(url).then(function () {
+      node = new AudioWorkletNode(ctx, 'vvvf', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      node.port.onmessage = function (ev) { st = ev.data; if (st.scope) { scope = st.scope; scopeNew = true; } };
+      send = function (m) { node.port.postMessage(m); };
+      ready();
+    }).catch(function () { fallback(); });
+  }
+  function updatePowerLabel(on) { $('power').textContent = on ? '音を止める' : '音を出す'; $('power').dataset.on = on ? '1' : ''; }
+  $('power').addEventListener('click', function () {
+    if (ctx && $('power').dataset.on) {
+      demo = null; updateDemoLabel(); setNotch(0);
+      ctx.suspend().catch(function () {}); updatePowerLabel(false);
+    } else { startAudio(); }
+  });
+  $('vol').addEventListener('input', function (e) { vol = e.target.value / 100; if (gain) gain.gain.value = vol; });
+
+  /* ---------- デモ走行：P1で起動 → P2 → P3で加速 → 惰行 → B5で減速 → 停止直前にB3 ---------- */
+  function updateDemoLabel() { $('demo').textContent = demo ? 'デモを中止' : 'デモ走行'; }
+  // 到達速度。車種の最高速度を超える値を選んだときは最高速度まで
+  function demoTarget() { return Math.min(+$('demoV').value, PRESETS[presetId].vmax); }
+  $('demo').addEventListener('click', function () {
+    if (demo) { demo = null; setNotch(0); updateDemoLabel(); return; }
+    startAudio(); demo = { phase: 'acc', t0: 0, until: 0, vRef: 0, tRef: 0 }; setNotch(1); updateDemoLabel();
+  });
+  function runDemo(now) {
+    if (!demo || !started) return;
+    if (demo.phase === 'acc') {
+      if (!demo.t0) { demo.t0 = now; demo.tRef = now; }
+      // 発車直後はP1。選んだ時間だけP1・P2を保ってからP3へ進める（P2が「なし」ならP1からP3へ）
+      var el = now - demo.t0;
+      var t2 = +$('demoP2').value * 1000, t3 = t2 + +$('demoP3').value * 1000;
+      if (notch === 1 && el >= t2) setNotch(t3 > t2 ? 2 : 3);
+      else if (notch === 2 && el >= t3) setNotch(3);
+      // 5秒たっても速度が上がらなくなったら、そこを到達速度とみなす
+      if (now - demo.tRef >= 5000) { demo.stall = st.v - demo.vRef < 0.3 && el > 6000; demo.vRef = st.v; demo.tRef = now; }
+      if (st.v >= demoTarget() - 0.01 || demo.stall) { demo.phase = 'coast'; demo.until = now + 3000; setNotch(0); }
+    }
+    else if (demo.phase === 'coast' && now >= demo.until) { demo.phase = 'brake'; setNotch(-5); }
+    else if (demo.phase === 'brake') {
+      // 停止直前、選んだ速度以下でB3に弱める（「弱めない」なら B5 のまま）
+      var vb = +$('demoB2').value;
+      if (vb > 0 && notch === -5 && st.v <= vb) setNotch(-3);
+      if (st.v <= 0.01) { demo = null; setNotch(0); updateDemoLabel(); }
+    }
+  }
+
+  /* ---------- 計器 ---------- */
+  function updateReadout() {
+    $('speed').textContent = Math.round(st.v);
+    var m = $('mode'), on = st.mode !== 'off';
+    m.dataset.kind = on ? (ASYNC[st.mode] ? 'async' : 'sync') : 'off'; m.dataset.braking = st.braking ? 'true' : 'false';
+    m.textContent = on ? MODE_LABEL[st.mode] : (st.v > 0.05 ? '惰行' : '停止');
+    $('fc').textContent = on ? Math.round(st.fc) : '—';
+    $('finv').textContent = on ? st.f.toFixed(1) : '—';
+    $('mod').textContent = on ? Math.round(st.M * 100) : '—';
+  }
+
+  /* ---------- 描画 ---------- */
+  var css = getComputedStyle(document.documentElement);
+  function tok(name) { return css.getPropertyValue(name).trim(); }
+  function fit(c) {
+    var r = c.getBoundingClientRect(), d = Math.min(2, window.devicePixelRatio || 1);
+    var w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; return true; }
+    return false;
+  }
+
+  // スペクトログラム
+  var spec = $('spec'), sctx = spec.getContext('2d'), bins = null, lut = [];
+  (function () {
+    var stops = [[0, [8, 17, 24]], [0.35, [26, 74, 96]], [0.65, [76, 203, 220]], [0.85, [242, 166, 64]], [1, [255, 248, 230]]];
+    for (var i = 0; i < 256; i++) {
+      var t = i / 255, k = 1;
+      while (k < stops.length - 1 && t > stops[k][0]) k++;
+      var a = stops[k - 1], b = stops[k], u = (t - a[0]) / (b[0] - a[0]);
+      lut.push('rgb(' + Math.round(a[1][0] + (b[1][0] - a[1][0]) * u) + ',' + Math.round(a[1][1] + (b[1][1] - a[1][1]) * u) + ',' + Math.round(a[1][2] + (b[1][2] - a[1][2]) * u) + ')');
+    }
+  })();
+  var frame = 0;
+  function drawSpec() {
+    if (fit(spec)) { sctx.fillStyle = '#081118'; sctx.fillRect(0, 0, spec.width, spec.height); }
+    if (!started || !analyser || ctx.state !== 'running') return;
+    if ((frame++ & 1) === 1) return;
+    if (!bins) bins = new Uint8Array(analyser.frequencyBinCount);
+    analyser.getByteFrequencyData(bins);
+    var w = spec.width, h = spec.height, step = 2;
+    sctx.drawImage(spec, -step, 0);
+    var maxBin = 4000 / (ctx.sampleRate / analyser.fftSize);
+    for (var y = 0; y < h; y++) {
+      var b0 = Math.floor((1 - (y + 1) / h) * maxBin), b1 = Math.max(b0 + 1, Math.floor((1 - y / h) * maxBin)), v = 0;
+      for (var b = b0; b < b1; b++) if (bins[b] > v) v = bins[b];
+      sctx.fillStyle = lut[v];
+      sctx.fillRect(w - step, y, step, 1);
+    }
+  }
+
+  // パターン図：横軸 速度、縦軸 スイッチング周波数
+  var pat = $('pat'), pctx = pat.getContext('2d');
+  var VMAX = 120, FMAX = 2000;
+  function drawPattern() {
+    fit(pat);
+    var p = PRESETS[presetId], w = pat.width, h = pat.height, d = w / pat.getBoundingClientRect().width;
+    var padL = 38 * d, padR = 10 * d, padT = 10 * d, padB = 22 * d;
+    var X = function (v) { return padL + (w - padL - padR) * v / VMAX; };
+    var Y = function (f) { return h - padB - (h - padT - padB) * f / FMAX; };
+    pctx.clearRect(0, 0, w, h);
+    pctx.font = (11 * d) + 'px ' + tok('--font-num');
+    pctx.lineWidth = 1; pctx.strokeStyle = tok('--line'); pctx.fillStyle = tok('--muted');
+    pctx.textAlign = 'right'; pctx.textBaseline = 'middle';
+    for (var f = 0; f <= FMAX; f += 500) {
+      pctx.beginPath(); pctx.moveTo(padL, Y(f)); pctx.lineTo(w - padR, Y(f)); pctx.stroke();
+      pctx.fillText(String(f), padL - 6 * d, Y(f));
+    }
+    pctx.textAlign = 'center'; pctx.textBaseline = 'top';
+    for (var v = 0; v <= VMAX; v += 20) pctx.fillText(String(v), X(v), h - padB + 5 * d);
+
+    // 力行時の軌跡（モードが変わるところで線を切る）
+    var prev = null, segs = [], cur = null;
+    for (var vv = 0; vv <= VMAX; vv += 0.1) {
+      var fi = Math.max(0.5, p.k * vv + (p.pmsm ? 0 : (p.slip || 2.0) * Math.max(1, Math.pow(p.k * vv / p.fBase, 2))));
+      var Mx = Math.max(0.035, Math.min(p.mMax || 1, fi / p.fBase));
+      var q = pattern(p, Mx * p.fBase, fi, false);
+      if (q.mode !== prev) { cur = { mode: q.mode, pts: [] }; segs.push(cur); prev = q.mode; }
+      cur.pts.push([vv, q.fc]);
+    }
+    pctx.textBaseline = 'bottom';
+    segs.forEach(function (s, si) {
+      var isA = !!ASYNC[s.mode], isLast = si === segs.length - 1;
+      pctx.strokeStyle = isA ? tok('--power') : tok('--ink');
+      pctx.lineWidth = 2 * d; pctx.beginPath();
+      s.pts.forEach(function (pt, i) { var x = X(pt[0]), y = Y(Math.min(FMAX, pt[1])); if (i) pctx.lineTo(x, y); else pctx.moveTo(x, y); });
+      pctx.stroke();
+      var mid = s.pts[Math.floor(s.pts.length / 2)];
+      pctx.fillStyle = isA ? tok('--power') : tok('--ink');
+      pctx.textAlign = isLast ? 'right' : 'center';
+      var lx = isLast ? w - padR - 4 * d : Math.max(padL + 30 * d, X(mid[0]));
+      var ly = isA ? Y(Math.min(FMAX, mid[1])) - 10 * d : Y(Math.min(FMAX, mid[1])) - (si % 2 ? 6 : 19) * d;
+      pctx.fillText(CHART_LABEL[s.mode], lx, ly);
+    });
+    // 現在位置
+    if (st.mode !== 'off' && st.v <= VMAX) {
+      pctx.fillStyle = st.braking ? tok('--brake') : tok('--power');
+      pctx.strokeStyle = tok('--bg'); pctx.lineWidth = 2 * d;
+      pctx.beginPath(); pctx.arc(X(st.v), Y(Math.min(FMAX, st.fc)), 5 * d, 0, Math.PI * 2); pctx.fill(); pctx.stroke();
+    } else if (st.v > 0.05 && st.v <= VMAX) {
+      pctx.strokeStyle = tok('--muted'); pctx.lineWidth = 1 * d; pctx.setLineDash([3 * d, 3 * d]);
+      pctx.beginPath(); pctx.moveTo(X(st.v), padT); pctx.lineTo(X(st.v), h - padB); pctx.stroke(); pctx.setLineDash([]);
+    }
+  }
+
+  // 電圧波形：基本波の位相0から約1.5周期ぶん（最大60ms）を、4段に分けて描く
+  var wave = $('wave'), wctx = wave.getContext('2d');
+  var NO_CARRIER = { w3: 1, p1: 1, h9: 1, h5: 1, p3l: 1, p3u: 1, p1l: 1, c15: 1, c13: 1, c11: 1, c9: 1, c7: 1, cw7: 1, cw5: 1 };
+  function drawWave() {
+    fit(wave);
+    var w = wave.width, h = wave.height, d = w / wave.getBoundingClientRect().width;
+    wctx.clearRect(0, 0, w, h);
+    var has = scope && scope.on;
+    $('waveEmpty').hidden = !!has;
+    if (!has) { $('waveSpan').textContent = '—'; return; }
+    var N = scope.u.length, P = scope.sr / Math.max(0.5, scope.f);
+    var W = Math.floor(Math.min(1.5 * P, N - 2, 0.06 * scope.sr));
+    var fr = scope.th - Math.floor(scope.th);
+    // 位相0のサンプルから描き始める。バッファに収まらないときは描く幅を縮める
+    var back = fr * P + Math.max(0, Math.ceil((W - fr * P) / P)) * P;
+    while (back > N - 1 && back - P >= P * 0.5) back -= P;
+    if (back > N - 1) back = N - 1;
+    if (back < W) W = Math.floor(back);
+    var start = Math.round(N - 1 - back);
+    if (start < 0) start = 0;
+    $('waveSpan').textContent = '横幅 ' + (W / scope.sr * 1000).toFixed(1) + ' ms';
+    var noCar = !!NO_CARRIER[scope.mode];
+    $('lblCar').textContent = noCar ? '信号波（U相）※このモードは搬送波なし' : '搬送波と信号波（U相）';
+    var rowH = h / 4, pad = 20 * d;
+    function rowMid(i) { return rowH * i + pad + (rowH - pad - 4 * d) / 2; }
+    function rowAmp(i, range) { return (rowH - pad - 4 * d) / 2 / range; }
+    wctx.lineWidth = 1; wctx.strokeStyle = tok('--line');
+    for (var k = 0; k < 4; k++) {
+      wctx.beginPath(); wctx.moveTo(0, rowMid(k)); wctx.lineTo(w, rowMid(k)); wctx.stroke();
+      if (k) { wctx.beginPath(); wctx.moveTo(0, rowH * k); wctx.lineTo(w, rowH * k); wctx.stroke(); }
+    }
+    function trace(get, mid, amp, color, step, width, lim) {
+      wctx.strokeStyle = color; wctx.lineWidth = (width || 1.5) * d; wctx.lineJoin = 'round'; wctx.beginPath();
+      var py = null;
+      for (var i = 0; i < W; i++) {
+        var val = get(start + i);
+        if (val !== val) { py = null; continue; }
+        if (lim && val > lim) val = lim; else if (lim && val < -lim) val = -lim;
+        var x = i / W * w, y = mid - val * amp;
+        if (py === null) wctx.moveTo(x, y);
+        else if (step) { wctx.lineTo(x, py); wctx.lineTo(x, y); }
+        else wctx.lineTo(x, y);
+        py = y;
+      }
+      wctx.stroke();
+    }
+    var u = scope.u, v = scope.v, c = scope.c, r = scope.r, p = scope.p, f1 = scope.f1;
+    var m0 = rowMid(0), a0 = rowAmp(0, 1.5), muted = tok('--muted'), cy = tok('--power'), ink = tok('--ink'), amber = tok('--brake');
+    // 1段目：搬送波と信号波
+    if (!noCar) {
+      if (scope.levels === 3) {
+        trace(function (i) { return c[i]; }, m0, a0, muted, false, 1);
+        trace(function (i) { return c[i] - 1; }, m0, a0, muted, false, 1);
+      } else {
+        trace(function (i) { return c[i]; }, m0, a0, muted, false, 1);
+      }
+    }
+    if (scope.mode === 'dip') {
+      var b = scope.dipBias;
+      trace(function (i) { return r[i] * 0.5 + b; }, m0, a0, cy, false, 1.5, 1.5);
+      trace(function (i) { return r[i] * 0.5 - b; }, m0, a0, cy, false, 1.5, 1.5);
+    } else {
+      trace(function (i) { return r[i]; }, m0, a0, cy, false, 1.5, 1.5);
+    }
+    // 2段目：U相、3段目：線間、4段目：モーター相電圧と基本波
+    trace(function (i) { return u[i]; }, rowMid(1), rowAmp(1, 1.15), cy, true);
+    trace(function (i) { return u[i] - v[i]; }, rowMid(2), rowAmp(2, 2.2), ink, true);
+    trace(function (i) { return p[i]; }, rowMid(3), rowAmp(3, 1.45), ink, true, 1.2);
+    trace(function (i) { return f1[i]; }, rowMid(3), rowAmp(3, 1.45), amber, false, 2);
+  }
+
+  var lastKey = '';
+  function tick(now) {
+    runDemo(now);
+    updateReadout();
+    drawSpec();
+    if (scopeNew) { scopeNew = false; drawWave(); }
+    var key = presetId + '|' + st.mode + '|' + st.v.toFixed(1) + '|' + Math.round(st.fc) + '|' + pat.clientWidth;
+    if (key !== lastKey) { lastKey = key; drawPattern(); }
+    requestAnimationFrame(tick);
+  }
+
+  setTone('cabin');
+  setPreset('inu3000a');
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { lastKey = ''; });
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
