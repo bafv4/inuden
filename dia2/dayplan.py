@@ -104,7 +104,9 @@ def trim(cfg, rt, trains, log):
     def kept(t):
         nm, fr = name_frame(t); rt_ = ref_time(cfg, t)
         for to, keep in bands:
-            if rt_ < to: return any(k == nm or k == f"{nm}#{fr}" for k in keep)
+            if rt_ < to:      # 「種別#枠:下り」「…:上り」と書くと、その向きだけ走らせる（2026-11-23 回送を減らす：早朝に下りの急行で編成を運ぶ）
+                dn = {"D": "下り", "U": "上り"}[t.dir]
+                return any(k in (nm, f"{nm}#{fr}", f"{nm}:{dn}", f"{nm}#{fr}:{dn}") for k in keep)
         return False
     out = []; cnt = {"間引き": 0, "始発より前": 0, "終電より後": 0, "途中から": 0, "途中まで": 0}
     for t in trains:
@@ -126,7 +128,12 @@ def trim(cfg, rt, trains, log):
         # 1編成で往復する系統（turn_self）は、最初の下りから最後の上りまでを1本のつながりとして残す：
         # 最初の下りより前に出る上り（夜を越した別の編成になる）と、最後の上りが犬塚に着いたあとに出る下り（編成がない）を外す
         D_ = sorted([t for t in g if t.dir == "D"], key=lambda t: t.dep(t.o)); U_ = sorted([t for t in g if t.dir == "U"], key=lambda t: t.dep(t.o))
-        if D_ and U_:
+        if D_ and U_ and e.get("sleep") == "far":     # 終点の側（奥雲温泉）で夜を越す：最初の上りから最後の下りまでを1本のつながりに（2026-11-23 始発・終電を各停に）
+            firstu, lastd = U_[0], D_[-1]
+            drop = [t for t in D_ if t.dep(t.o) < firstu.arr(firstu.d)] + [t for t in U_ if t.dep(t.o) > lastd.arr(lastd.d)]
+            for t in drop:
+                out.remove(t); g.remove(t); log.append(f"1編成のつながりの外：{t.kind} {t.o}{fmt(t.dep(t.o))}発 → {t.d}（走らせない）")
+        elif D_ and U_:
             first, lastu = D_[0], U_[-1]
             drop = [t for t in U_ if t.dep(t.o) < first.arr(first.d)] + [t for t in D_ if t.dep(t.o) > lastu.arr(lastu.d)]
             for t in drop:
