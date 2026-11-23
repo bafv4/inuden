@@ -89,6 +89,18 @@ function vvvfFactory() {
       a0: 3.3, v1: 60, v2: 100, vmax: 120,
       stop: { type: 'step', below: 4.5, fc: 200 }
     }),
+    inu6000b: mk({
+      id: 'inu6000b', label: '犬電 6000系 後期（2025年製〜・日立フルSiC）', short: '6000系 後期', cls: '日立フルSiC',
+      seq: '速度推定（1500Hz）→ 非同期（ランダム変調）→ 9パルス → 5パルス（最適化パルス）→ 広域3パルス',
+      note: '京王2000系（2026年、日立フルSiC-MOSFET）の形（2026-11-23 本人「後期の製造分だけ」。6012F〜6014F）。力行・制動の始めに速度推定（1500Hz）、非同期は1050Hz付近（録音では1040→1090Hzへ少し上がる）にランダム変調、約38km/hで最適化パルスの9パルス、5パルスを経て広域3パルス。高速域は広域3パルスのまま。止まる直前はキャリアを約300Hzまでなめらかに下げ、止まるまで回生（全電気ブレーキ）。5パルス・広域3パルスへ入る変調率は録音から読めなかったので E131系の値（0.76・0.90）。',
+      gear: 83 / 14, teeth: 83, polePairs: 2, wheel: 0.86,
+      fBase: 75, m9: null, mH9: 0.644, mH5: 0.76, mW3: 0.90, m1: null, mMax: 0.965,
+      carrier: [[0, 1040], [48.3, 1090]],   // 録音（発車）の2倍の成分が 2,080 → 2,180Hz と少し上がる
+      spread: 0.04, spreadEnd: 1e9,
+      estimate: { fc: 1500, dur: 0.5 },   // 速度推定。長さは推定（録音では動き出す前に数秒の成分がある）
+      a0: 3.3, v1: 60, v2: 100, vmax: 120,
+      stop: { type: 'slide', from: 8, fc: 300, rotor: true }   // 止まる直前に 1050 → 約300Hz（いただいた変調パターン）。回転子の周波数で下げるので、止まるまで上がり直さない
+    }),
     e231: mk({
       id: 'e231', label: 'E231系 近郊タイプ 未更新車', short: 'E231 近郊', cls: 'H2I-2',
       seq: '非同期 → 広域3パルス → 1パルス',
@@ -525,7 +537,8 @@ function vvvfFactory() {
 
   // x: 等価周波数, f: インバータ周波数, braking: 回生中か
   // fe: 電圧の立ち上げ中は小さくなる実効周波数, fctl: 下限を掛ける前の指令周波数（省略時は f）
-  function pattern(p, x, f, braking, fe, fctl) {
+  // fr：回転子の周波数（速度に比例）。stop.rotor のときは、止まる直前の下げ方をこれで決める
+  function pattern(p, x, f, braking, fe, fctl, fr) {
     const M = x / p.fBase;
     if (p.steps) {
       // モードを変調率ではなくインバータ周波数で切り替える車種。[モード, 加速時Hz, 減速時Hz] を高い順に並べる
@@ -565,8 +578,10 @@ function vvvfFactory() {
     if (braking) {
       const s = p.stop;
       if (s.type === 'step' && f < s.below) { fc = s.fc; spread = 0; }
-      if (s.type === 'slide' && f < s.from) {
-        fc = Math.min(fc, s.fc + (interp(p.carrier, s.from) - s.fc) * f / s.from);
+      // rotor：インバータ周波数は止まる直前に0を通り過ぎてマイナスになり、絶対値がまた増えるので、回転子の周波数で下げる（止まるまで単調に s.fc へ。2026-11-23）
+      const fs = s.rotor && fr != null ? fr : f;
+      if (s.type === 'slide' && fs < s.from) {
+        fc = Math.min(fc, s.fc + (interp(p.carrier, s.from) - s.fc) * fs / s.from);
       }
     }
     return { mode: 'async', fc: fc, spread: spread };
@@ -757,7 +772,7 @@ function vvvfFactory() {
     }
 
     state() {
-      return { v: this.v, f: this.f, fc: this.fc, mode: this.mode, M: this.M, notch: this.notch, braking: this.dir < 0 };
+      return { v: this.v, f: this.f, fc: this.fc, mode: this.mode, M: this.M, notch: this.notch, braking: this.dir < 0, est: !!this.estimating };
     }
 
     control(dt) {
@@ -774,6 +789,14 @@ function vvvfFactory() {
           jk = Math.max(0, Math.min(1, (this.pw - this.pwDelay) / p.jerk));
         } else this.pw = 0;
       }
+      // 速度推定（2026-11-23。京王2000系の形の 6000系 後期）：力行・制動を始めるとき、トルクを出す前に estimate.dur 秒だけ estimate.fc Hz のキャリアで小さな電圧をかける
+      const cutNow = p.stop.type === 'cut' ? p.stop.kmh : 0.3;
+      const wantRaw = notch > 0 || (notch < 0 && v > cutNow);
+      if (p.estimate && wantRaw && !this.wantPrev) this.estT = p.estimate.dur;
+      if (!wantRaw) this.estT = 0;
+      this.wantPrev = wantRaw;
+      const est = this.estT > 0;
+      if (est) { this.estT -= dt; jk = 0; }
       let a;
       if (notch > 0) {
         const t = v <= p.v1 ? 1 : (v <= p.v2 ? p.v1 / v : p.v1 * p.v2 / (v * v));
@@ -806,9 +829,11 @@ function vvvfFactory() {
       const f = Math.max(0.5, fctl);
       // 回生中は架線電圧が上がるぶん変調率が下がり、モード切替が高い周波数側へずれる
       const fb = p.fBase * (this.dir < 0 && p.brakeV ? p.brakeV : 1);
-      const M = Math.max(0.035, Math.min(p.mMax || 1, f / fb)) * this.ramp;
+      let M = Math.max(0.035, Math.min(p.mMax || 1, f / fb)) * this.ramp;
       const x = M * p.fBase;
-      const pat = pattern(p, x, f, this.dir < 0, f * this.ramp, fctl);
+      let pat = pattern(p, x, f, this.dir < 0, f * this.ramp, fctl, fr);
+      this.estimating = est;
+      if (est) { M = 0.05 * this.ramp; pat = { mode: 'async', fc: p.estimate.fc, spread: 0 }; this.dcar = 0; }
 
       this.f = f; this.M = M;
       this.active = this.ramp > 0;

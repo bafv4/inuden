@@ -354,7 +354,7 @@ footer a { color: var(--power); }
   /* ---------- 車種 ---------- */
   var presetSel = $('presetSel');
   var GROUPS = [
-    ['犬電', ['inu3000a', 'inu3000b', 'inu4000', 'inu5000', 'inu6000']]
+    ['犬電', ['inu3000a', 'inu3000b', 'inu4000', 'inu5000', 'inu6000', 'inu6000b']]
   ];
   GROUPS.forEach(function (g) {
     var og = document.createElement('optgroup'); og.label = g[0];
@@ -580,7 +580,7 @@ footer a { color: var(--power); }
     $('speed').textContent = Math.round(st.v);
     var m = $('mode'), on = st.mode !== 'off';
     m.dataset.kind = on ? (ASYNC[st.mode] ? 'async' : 'sync') : 'off'; m.dataset.braking = st.braking ? 'true' : 'false';
-    m.textContent = on ? MODE_LABEL[st.mode] : (st.v > 0.05 ? '惰行' : '停止');
+    m.textContent = on ? (st.est ? '速度推定' : MODE_LABEL[st.mode]) : (st.v > 0.05 ? '惰行' : '停止');
     $('fc').textContent = on ? Math.round(st.fc) : '—';
     $('finv').textContent = on ? st.f.toFixed(1) : '—';
     $('mod').textContent = on ? Math.round(st.M * 100) : '—';
