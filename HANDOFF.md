@@ -7,7 +7,24 @@
   https://docs.google.com/spreadsheets/d/1u5S_6cwBbRBfuKOLjE7Ewb2K8ZnXRXUfv416kuivSsg/edit
   （タブ：犬村本線・奥雲線／蓮木線／本数（案）／所要時間）
 - 配線図：https://claude.ai/artifact/FaPNmFUX5nwFycoiDxHLDs
-  （同じ内容を `data/haisenzu_snapshot.html` に保存。作図の前提は末尾の notes 部分）
+  （同じ内容を `data/haisenzu_snapshot.html` に保存していた。今の配線図はプロジェクト直下の `犬村電鉄 線路配線図.html`）
+
+## 0. フォルダの片付け（2026-11-23 本人「要らないファイルは整理してください」→「旧世代もまとめて片付け」）
+
+- **リポジトリ名を `inuden-dia` から `inuden` に変えた**（本人の依頼）。GitHub は https://github.com/bafv4/inuden 、公開ページは https://bafv4.github.io/inuden/ （前の `…/inuden-dia/` は開けなくなった）。
+- **今使うのは `dia2/` だけ。** 前の世代（`src/`・`data/`、`page/` の比較ページ・朝ダイヤ・パターンのページ）、採用しなかった dia2 の設定（`dia2/inuden_*.toml`）・試作（`dia2/hybrid.py`）・途中の出力（`dia2/out/` の inu2・day0・thinM 以外）、
+  プロジェクト直下の案H・案K・案L・「車庫を犬塚に」のページ、配線図の控え4つ、`inuden-dia.zip` を消した。
+  **消したものは、コミット `2e69de0`（片付けの前の最後）にすべて入っている。** 見るときは `git show 2e69de0:data/day_final.pkl > …`、まとめて戻すときは `git checkout 2e69de0 -- src data` のようにする。
+  この引き継ぎメモの 1〜3 節に出てくる `src/…`・`data/…`・`page/dia_asa*.html` などは、その時点のファイルの話。
+- dia2 が使っていた前の世代の部分は、dia2 へ移した：
+  - `src/ledfont.py` → `dia2/ledfont.py`（発車標の LED の字の表の読み書き・作り直し。作り直すときの書き出しは `src/board.py` から `dia2/publish.py` に替えた。`python dia2/ledfont.py dia2/out/thinM/joint_b`。字体は `fonts/`）
+  - `src/unyo.py` の運用表の見た目（CSS）→ `dia2/unyo.css`（`publish.py` が読む）
+  - `src/route.py` → `dia2/route.py`（停車駅のご案内 `page/route.html` を `page/route_src.dc.html` から作る）
+  - 照合のテストが使う前の判定と pickle → `dia2/tests/legacy/`（`src/` の build・cyc・morning・morning_run・net・ops・run_all・sched・try_up と、`data/` の採用中の日中パターン `cyc3_375_720_135_300_855_c.pkl`・`.json`、`day_final.pkl`・`final.pkl`・`p33t/day_final.pkl`）。
+    テストは `犬電` のフォルダで `python dia2/tests/check_rules.py` のように動かす（中で `dia2/tests/legacy/data` に移って読む）。`solve_pattern.py --hint` に pickle を渡すときも legacy のものを使う。
+- `dia2/out/` に残したのは、採用中のダイヤを作り直すのに要るものだけ：`inu2`（日中パターン）→ `day0`（並べただけの1日）→ `thinM/`（案M の rush〜joint_b）。公開ページは `python dia2/publish.py dia2/out/thinM/joint_b page`。
+- 残したもの：`oudia/`（前の世代のダイヤを OuDia 形式にしたもの）、`犬電 停車駅図 – 停車駅のご案内.html`、`犬電 終日ダイヤ 前提と気になる点.md`、`犬電 終日ダイヤ（案M）.html`、`犬村電鉄 線路配線図.html`、`fonts/`。
+- 確かめたこと：片付けの前後で `publish.py` の書き出し（dia_all・board・unyo・index・route）がバイト単位で同じ、`route.py` の書き出しも同じ、照合のテスト4つ（check_rules・check_policy・check_pattern_fixed・check_runtime）が前と同じ結果、`ledfont.py` の作り直しで字の表が変わらない。
 
 ---
 
@@ -71,6 +88,8 @@
 ---
 
 ## 2. コードの構成
+
+（2026-11-23 に片付けた。この節は前の世代の `src/` の話で、今は `dia2/` を使う。上の「0. フォルダの片付け」）
 
 すべて Python 3。`src/` に置いてある。`pesp.py` だけ OR-Tools が必要で、ほかは標準ライブラリのみ。
 
