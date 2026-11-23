@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>犬電 日中パターンの比較（dia2）</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -90,14 +91,14 @@ table.cmp tr.cap td{background:color-mix(in srgb,var(--line) 45%,transparent);fo
 .dia .lab span.maj{color:var(--ink);font-weight:700;font-size:12px}
 .dia .pane{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;position:relative}
 .dia canvas{display:block;cursor:pointer}
-.pop{position:absolute;z-index:5;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.14);border-radius:4px;padding:10px 12px;font-size:12.5px;max-width:300px}
+.pop{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--line);box-shadow:0 6px 20px rgba(0,0,0,.14);border-radius:4px;padding:10px 12px;font-size:12.5px;max-width:min(300px,calc(100vw - 16px));box-sizing:border-box}
 .pop h4{margin:0 0 4px;font-size:13.5px}
 .pop .close{position:absolute;right:6px;top:4px;border:0;background:transparent;color:var(--muted);font-size:16px;cursor:pointer}
 .pop table{border-collapse:collapse;font-family:var(--f-num);font-size:12px}
 .pop td{padding:1px 8px 1px 0;white-space:nowrap}
 .pop td:first-child{font-family:var(--f-ui)}
 .pop .pass td{color:var(--muted)}
-.pop .scroll{max-height:280px;overflow:auto}
+.pop .scroll{max-height:min(280px,calc(100vh - 120px));overflow:auto}
 .wait{color:var(--brick)}
 .chip{display:inline-block;font-size:11px;font-weight:700;padding:0 6px;border-radius:2px;color:#fff;background:var(--c);line-height:1.6}
 :root[data-theme="dark"] .chip{color:#2E3134}
@@ -292,13 +293,15 @@ function draw(p,cv,lab){
 }
 function segDist(px,py,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;let u=l?((px-a[0])*dx+(py-a[1])*dy)/l:0;u=Math.max(0,Math.min(1,u));return Math.hypot(px-(a[0]+u*dx),py-(a[1]+u*dy));}
 function closePop(){if(pop){pop.remove();pop=null;}}
-function showPop(pane,t,x,y){
+function showPop(pane,t,x,y){      // x, y：画面の上での位置（clientX・clientY）
   closePop();pop=document.createElement('div');pop.className='pop';
   const rows=t.rows.map(r=>{const stop=r[3];const tm=stop?`${r[1]!=null&&r[0]!==t.o?fmtP(r[1]):''}${r[1]!=null&&r[2]!=null&&r[0]!==t.o?' → ':''}${r[2]!=null?fmtP(r[2]):''}`:'レ';return `<tr class="${stop?'':'pass'}"><td>${r[0]}</td><td>${tm}</td><td>${r[6]?r[6]+'番線':''}</td><td>${r[4]?`<span class="wait">+${ms(r[4])}</span>`:''}</td></tr>`}).join('');
-  pop.innerHTML=`<button class="close" type="button" aria-label="閉じる">×</button><h4><span class="chip" style="--c:var(${KC[t.kind]})">${t.kind}</span> ${t.d}行${t.cars?`　${t.cars.length>1&&t.cars[0]!==t.cars[1]?t.cars.join('→')+'両（新狛野で分割・併合）':t.cars[0]+'両'}`:''}${t.kai?'（車両だけ）':''}</h4><div class="small">${t.o} ${fmtP(t.rows[0][2])}発${t.note?'・'+t.note:''}</div><div class="scroll"><table>${rows}</table></div>`;
-  pane.appendChild(pop);
-  const pw=300;let left=x+pane.scrollLeft+12;if(left+pw>pane.scrollLeft+pane.clientWidth)left=x+pane.scrollLeft-pw-12;
-  pop.style.left=Math.max(pane.scrollLeft+4,left)+'px';pop.style.top=Math.max(4,Math.min(y-40,pane.clientHeight-330))+'px';
+  pop.innerHTML=`<button class="close" type="button" aria-label="閉じる">×</button><h4><span class="chip" style="--c:var(${KC[t.kind]})">${t.kind}</span> ${t.d}行${t.cars?`　${t.cars.length>1&&t.cars[0]!==t.cars[1]?t.cars.join('→')+`両（${D.split_at||'途中'}で分割・併合）`:t.cars[0]+'両'}`:''}${t.kai?'（車両だけ）':''}</h4><div class="small">${t.o} ${fmtP(t.rows[0][2])}発${t.note?'・'+t.note:''}</div><div class="scroll"><table>${rows}</table></div>`;
+  document.body.appendChild(pop);      // ダイヤグラムの枠（縦にはみ出すと切れる）の外に置き、画面の内側に収まる位置へ（2026-11-23 本人「画面外にはみ出てしまう」）
+  const m=8,vw=document.documentElement.clientWidth,vh=window.innerHeight,w=pop.offsetWidth,h=pop.offsetHeight;
+  let left=x+12;if(left+w>vw-m)left=x-w-12;left=Math.max(m,Math.min(left,vw-w-m));
+  const top=Math.max(m,Math.min(y-40,vh-h-m));
+  pop.style.left=(left+window.scrollX)+'px';pop.style.top=(top+window.scrollY)+'px';
   pop.querySelector('.close').onclick=()=>{sel=null;drawAll();};
 }
 function drawAll(){
@@ -314,7 +317,7 @@ function drawAll(){
     cv.addEventListener('click',e=>{
       const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null;
       for(const c of cache){for(let k=1;k<c.sc.length;k++){const a=c.sc[k-1],b=c.sc[k];if(!a||!b)continue;const d=segDist(x,y,a,b);if(d<7&&(!best||d<best.d))best={d,t:c.t};}}
-      if(best){sel={p,id:best.t.id};const sl=pane.scrollLeft;drawAll();const np=panes[[...show].sort((a,b)=>a-b).indexOf(i)];panes.forEach(o=>o.scrollLeft=sl);showPop(np,best.t,x-(sl-np.scrollLeft),y);}
+      if(best){sel={p,id:best.t.id};const sl=pane.scrollLeft;drawAll();const np=panes[[...show].sort((a,b)=>a-b).indexOf(i)];panes.forEach(o=>o.scrollLeft=sl);showPop(np,best.t,e.clientX,e.clientY);}
       else if(sel){sel=null;drawAll();}
     });
     panes.push(pane);

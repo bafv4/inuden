@@ -162,12 +162,12 @@ def main():
     cfg = Config.load(os.path.join(HERE, "inuden.toml"))
     L = {l["name"]: l for l in cfg.raw["line"]}
     main_st = L["本線"]["stations"]; km = dict((s, k) for s, k in main_st)
-    D = {"pats": pats, "t0": DW[0], "t1": DW[1], "only": sorted(ONLY),
+    D = {"pats": pats, "t0": DW[0], "t1": DW[1], "only": sorted(ONLY), "split_at": cfg.raw.get("cars", {}).get("split_at", ""),
          "main": [[s, k, s in MAJ] for s, k in main_st], "hasu": [[s, k, s in MAJ] for s, k in L["蓮木線"]["stations"]],
          "single": [[km[a], km[b]] for a, b in L["本線"]["single"]]}
     tmpl = open(os.path.join(HERE, "compare_tmpl.html"), encoding="utf-8").read()
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    if len(pats) == 1 and not ONLY:      # 1案だけのとき：題名と説明を、その案のページにする
+    if len(pats) == 1 and not ONLY and not title:      # 1案だけのとき（--title があればそちらを使う。2026-11-23 指定した題が使われていなかった）：題名と説明を、その案のページにする
         tmpl = tmpl.replace("<title>犬電 日中パターンの比較（dia2）</title>", f"<title>犬電 日中パターン {pats[0]['label'].split()[0]}</title>").replace("<h1>日中パターンの比較（一から組んだ案）</h1>", f"<h1>日中パターン {pats[0]['label']}</h1>")
     if ONLY: tmpl = tmpl.replace("<title>犬電 日中パターンの比較（dia2）</title>", "<title>犬電 日中パターンの骨組み</title>").replace("<h1>日中パターンの比較（一から組んだ案）</h1>", "<h1>日中パターンの骨組み（" + "・".join(sorted(ONLY)) + "）</h1>")
     if title: tmpl = tmpl.replace("<title>犬電 日中パターンの比較（dia2）</title>", f"<title>{title}</title>").replace("<h1>日中パターンの比較（一から組んだ案）</h1>", f"<h1>{title.replace('犬電 ', '')}</h1>")
