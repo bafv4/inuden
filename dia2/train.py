@@ -2,12 +2,12 @@
 
 
 class Train:
-    __slots__ = ("kind", "route", "times", "dir", "no", "src", "nolink", "tag", "cars", "note", "holds", "shift", "_i")
+    __slots__ = ("kind", "route", "times", "dir", "no", "src", "nolink", "tag", "cars", "note", "holds", "shift", "add", "_i")
 
-    def __init__(self, kind, route, times, dir, no=None, src=None, nolink=False, tag=None, cars=None, note="", holds=None, shift=0):
+    def __init__(self, kind, route, times, dir, no=None, src=None, nolink=False, tag=None, cars=None, note="", holds=None, shift=0, add=()):
         self.kind = kind; self.route = list(route); self.times = times      # times：駅 → (着, 発, 停車)。始発の着・終着の発は None
         self.dir = dir; self.no = no; self.src = src; self.nolink = nolink; self.tag = tag; self.cars = cars; self.note = note
-        self.holds = dict(holds or {}); self.shift = shift      # 途中駅の停車延長（駅 → 秒）と、始発駅の発車の繰り下げ（秒）
+        self.holds = dict(holds or {}); self.shift = shift; self.add = tuple(add or ())      # add：その列車だけ足す停車駅      # 途中駅の停車延長（駅 → 秒）と、始発駅の発車の繰り下げ（秒）
         self._i = {x: i for i, x in enumerate(self.route)}
 
     @property

@@ -47,8 +47,8 @@ def main():
         c = byid.get(id(t))
         if c is None: continue
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(t.kind, t.route, holds); dep = s.value(V[c.D]) * U
-        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
+        T = rt.run(t.kind, t.route, holds, add=t.add); dep = s.value(V[c.D]) * U
+        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink, add=t.add); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
         print(f"   {t.kind} {t.o}{fmt(t.dep(t.o))}発 → {fmt(dep)}発、{t.d}{fmt(t.arr(t.d))}着 → {fmt(n.arr(n.d))}着  停車延長 {t.holds} → {holds}")
     out = [rebuilt.get(id(t), t) for t in tr]
     for t in out:

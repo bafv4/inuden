@@ -375,8 +375,8 @@ def run_work():
         c = byid.get(id(t))
         if c is None: continue
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(t.kind, t.route, holds); dep = s.value(V[c.D]) * U
-        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
+        T = rt.run(t.kind, t.route, holds, add=t.add); dep = s.value(V[c.D]) * U
+        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink, add=t.add); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
         print(f"   {'下り' if t.dir == 'D' else '上り'} 快速 {t.o}{fmt(t.dep(t.o))} → {n.o}{fmt(n.dep(n.o))}  {t.d}着 {fmt(t.arr(t.d))} → {fmt(n.arr(n.d))}  {X}の停車延長 {t.holds.get(X, 0)} → {holds.get(X, 0)}秒（{'分割' if t.cars[0] > t.cars[1] else '併合'}）  ほかの停車延長 { {x: v for x, v in holds.items() if x != X} }")
     out = [rebuilt.get(id(t), t) for t in tr]
     for t in out:

@@ -26,12 +26,12 @@ def load_pattern(folder):
 
 
 def to_rec(t):
-    return {"kind": t.kind, "o": t.o, "d": t.d, "route": t.route, "dep": t.dep(t.o), "holds": t.holds, "shift": t.shift, "note": t.note or "", "tag": t.tag or "", "nolink": bool(t.nolink), "cars": t.cars}
+    return {"kind": t.kind, "o": t.o, "d": t.d, "route": t.route, "dep": t.dep(t.o), "holds": t.holds, "shift": t.shift, "note": t.note or "", "tag": t.tag or "", "nolink": bool(t.nolink), "cars": t.cars, **({"add": list(t.add)} if t.add else {})}
 
 
 def from_rec(cfg, rt, r):
-    T = rt.run(r["kind"], r["route"], r["holds"])
-    t = Train.from_run(cfg, r["kind"], r["route"], T, r["dep"], holds=r["holds"], shift=r["shift"], note=r["note"], nolink=r.get("nolink", False)); t.tag = r["tag"]; t.cars = r.get("cars")
+    T = rt.run(r["kind"], r["route"], r["holds"], add=r.get("add", ()))
+    t = Train.from_run(cfg, r["kind"], r["route"], T, r["dep"], holds=r["holds"], shift=r["shift"], note=r["note"], nolink=r.get("nolink", False), add=r.get("add", ())); t.tag = r["tag"]; t.cars = r.get("cars")
     return t
 
 
@@ -93,8 +93,8 @@ def cut(cfg, rt, t, a, b):
     """列車 t の経路を a〜b に縮めた列車（a の発車・途中の時刻はそのまま）"""
     r = t.route[t.index(a):t.index(b) + 1]
     holds = {x: v for x, v in t.holds.items() if x in r[1:-1]}
-    T = rt.run(t.kind, r, holds)
-    n = Train.from_run(cfg, t.kind, r, T, t.dep(a), holds=holds, note=t.note, nolink=t.nolink); n.tag = t.tag
+    add = tuple(x for x in t.add if x in r[1:-1]); T = rt.run(t.kind, r, holds, add=add)
+    n = Train.from_run(cfg, t.kind, r, T, t.dep(a), holds=holds, note=t.note, nolink=t.nolink, add=add); n.tag = t.tag
     return n
 
 
@@ -150,14 +150,23 @@ def trim(cfg, rt, trains, log):
                 hs = dict(t.holds); hs[t.o] = hs.get(t.o, 0) + w if dr == "D" else hs.get(t.o, 0)
                 if dr == "U": hs[t.d] = hs.get(t.d, 0) + w
                 hs = {x: v for x, v in hs.items() if v and x in r[1:-1]}
-                T = rt.run(t.kind, r, hs)
+                T = rt.run(t.kind, r, hs, add=t.add)
                 b = (t.dep(t.o) - dict(zip(r, T))[t.o][1]) if dr == "D" else t.dep(t.o)
-                n = Train.from_run(cfg, t.kind, r, T, b, holds=hs, note=t.note); n.tag = t.tag
+                n = Train.from_run(cfg, t.kind, r, T, b, holds=hs, note=t.note, add=t.add); n.tag = t.tag
                 bad = [c for c in ck.conflicts(near + [n]) + ck.terminal_conflicts(near + [n]) if n in c[3]]
                 if not bad: best = (w, n); break
             if best is None: log.append(f"送り込み：{t.o}→{t.d} はぶつからない時刻が30分以内に見つからなかった（延ばさない）"); continue
             w, n = best
             out[out.index(t)] = n; log.append(f"送り込み：{n.kind} {n.o}{fmt(n.dep(n.o))}発 → {n.d}{fmt(n.arr(n.d))}着（元 {t.o}→{t.d}。{t.o if dr == 'D' else t.d}で {w}秒待つ）")
+    for e in ad.get("local", []):          # 1本だけ、ある駅まで各駅に止める（2026-11-23 本人「犬塚5:32発の快速を秋田台まで各停にしてほしい」）。to から先の時刻は変えない
+        hit = [t for t in out if t.kind == e["kind"] and t.o == e["o"] and abs(t.dep(t.o) - hms(e["dep"])) < 1]
+        if len(hit) != 1: log.append(f"各駅に止める列車が見つからない：{e}"); continue
+        t = hit[0]; X = e["to"]
+        seg = t.route[1:t.index(X)] if t.index(X) > 0 else []
+        add = tuple(sorted(set(t.add) | {x for x in seg if not t.stopped(x)}, key=t.index))
+        T = rt.run(t.kind, t.route, t.holds, add=add); b = t.dep(X) - dict(zip(t.route, T))[X][1]
+        n = Train.from_run(cfg, t.kind, t.route, T, b, holds=t.holds, note=t.note, nolink=t.nolink, add=add); n.tag = t.tag
+        out[out.index(t)] = n; log.append(f"{X}まで各駅に止める：{t.kind} {t.o}{fmt(t.dep(t.o))}発 → {fmt(n.dep(n.o))}発（足す停車駅 {'・'.join(add)}。{X}から先は同じ）")
     return out, cnt
 
 

@@ -46,7 +46,7 @@ class Rush(Pattern):
             if c.kind == "急行" and pol.get({"U": "no_hold_express_up", "D": "no_hold_express_down"}[c.dir]): hm = 0
             c.hold = {x: m.iv(0, hm, "h") for x in c.route[1:-1] if c.stop[x] and x in self.oc and hm}; c.hmax = hm * len(c.hold)
         for i, t in enumerate(inwin):
-            c = Cls(cfg, rt, t.dir, t.kind, t.o, t.d, i, t.note); c.svc = None; c.tr = t
+            c = Cls(cfg, rt, t.dir, t.kind, t.o, t.d, i, t.note, add=t.add); c.svc = None; c.tr = t
             d0 = int(round(t.dep(t.o) / U)); assert abs(d0 * U - t.dep(t.o)) < 1e-6
             if spec is not None and id(t) in free:
                 sp = spec[id(t)]; c.fixed = False; c.nom = int(sp["nom"] // U) if "nom" in sp else None; c.lo, c.hi = int(sp["lo"] // U), int(sp["hi"] // U); c.D = m.iv(c.lo, c.hi, "D"); holds_var(c)
@@ -263,8 +263,8 @@ def main():
     new = [t for t in day if not any(c.tr is t for c in rs.free)]
     for c in rs.free:
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(c.kind, c.route, holds); dep = s.value(V[c.D]) * U
-        t = Train.from_run(cfg, c.kind, c.route, T, dep, holds=holds, note=(c.tr.note if c.tr else "増発"), nolink=c.tr is None)   # 増発は折返しの相手にしない（着いたら外へ出る。入庫の回送は運用の段で）
+        T = rt.run(c.kind, c.route, holds, add=c.add); dep = s.value(V[c.D]) * U
+        t = Train.from_run(cfg, c.kind, c.route, T, dep, holds=holds, note=(c.tr.note if c.tr else "増発"), nolink=c.tr is None, add=c.add)   # 増発は折返しの相手にしない（着いたら外へ出る。入庫の回送は運用の段で）
         t.tag = c.tr.tag if c.tr else f"増発{c.kind}{c.o}"
         new.append(t)
         was = f"（元 {fmt(c.tr.dep(c.tr.o))}発・{fmt(c.tr.arr(c.tr.d))}着）" if c.tr else ""

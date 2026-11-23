@@ -32,8 +32,8 @@ def main():
         if not (t.kind == far["kind"] and nm == far["kind"] and (r < until or r >= since)): new.append(t); continue
         if t.dir == "D" and t.d == X0:
             for end in [X1] + [x for x in reversed(cfg.route(X0, X1)[1:-1]) if x in ad["end_stations"]]:
-                rr = cfg.route(t.o, end); T = rt.run(t.kind, rr, t.holds)
-                n = Train.from_run(cfg, t.kind, rr, T, t.dep(t.o), holds=t.holds, note=t.note); n.tag = t.tag
+                rr = cfg.route(t.o, end); T = rt.run(t.kind, rr, t.holds, add=t.add)
+                n = Train.from_run(cfg, t.kind, rr, T, t.dep(t.o), holds=t.holds, note=t.note, add=t.add); n.tag = t.tag
                 if n.arr(end) + 600 <= ae: break         # 待つぶん（10分まで）を見込んで間に合う駅
             else: new.append(t); continue
             new.append(n); oc = {x for x in rr[rr.index(X0):-1] if n.stopped(x)}
@@ -42,11 +42,11 @@ def main():
         elif t.dir == "U" and t.o == X0:
             got = None
             for st in [X1] + [x for x in reversed(cfg.route(X1, X0)[1:-1]) if x in ad["start_stations"]]:
-                rr = cfg.route(st, t.d); T = rt.run(t.kind, rr, t.holds); base = t.dep(X0) - dict(zip(rr, T))[X0][1]
+                rr = cfg.route(st, t.d); T = rt.run(t.kind, rr, t.holds, add=t.add); base = t.dep(X0) - dict(zip(rr, T))[X0][1]
                 if base - 900 >= fu: got = (rr, T, base); break   # 途中で待つぶん（15分まで）を見込んで、first_up より後に出られる駅
             if got is None: new.append(t); continue
             rr, T, base = got
-            n = Train.from_run(cfg, t.kind, rr, T, base, holds=t.holds, note=t.note); n.tag = t.tag
+            n = Train.from_run(cfg, t.kind, rr, T, base, holds=t.holds, note=t.note, add=t.add); n.tag = t.tag
             new.append(n); oc = {x for x in rr[1:rr.index(X0) + 1] if n.stopped(x)}
             spec[id(n)] = {"lo": base - 900, "hi": base, "hold_at": oc, "pins": [(X0, "発", t.dep(X0))]}
             log.append((n, t))
@@ -71,8 +71,8 @@ def main():
         c = byid.get(id(t))
         if c is None: out.append(t); continue
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(t.kind, t.route, holds); dep = s.value(V[c.D]) * U
-        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note); n.tag = t.tag; out.append(n)
+        T = rt.run(t.kind, t.route, holds, add=t.add); dep = s.value(V[c.D]) * U
+        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, add=t.add); n.tag = t.tag; out.append(n)
         old = next(o_ for nn, o_ in log if nn is t)
         add = {x: v - old.holds.get(x, 0) for x, v in holds.items() if v != old.holds.get(x, 0)}
         print(f"   {'下り' if n.dir == 'D' else '上り'} 各停 {n.o}{fmt(n.dep(n.o))} → {n.d}{fmt(n.arr(n.d))}（元 {old.o}→{old.d}）  増やした停車 {add}")

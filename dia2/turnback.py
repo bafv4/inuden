@@ -53,8 +53,8 @@ def main():
         c = byid.get(id(t))
         if c is None: continue
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(t.kind, t.route, holds); dep = s.value(V[c.D]) * U
-        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink); n.tag = t.tag; n.src = t.src; rebuilt[id(t)] = n
+        T = rt.run(t.kind, t.route, holds, add=t.add); dep = s.value(V[c.D]) * U
+        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink, add=t.add); n.tag = t.tag; n.src = t.src; rebuilt[id(t)] = n
         if t in new: print(f"   増発の折り返し：{n.kind} {X}{fmt(n.dep(X))} → {n.d}{fmt(n.arr(n.d))}（{fmt(t.src.arr(X))}着の{t.src.kind} {t.src.o}発から）  停車延長 {holds}")
         elif dep != t.dep(t.o) or holds != t.holds: print(f"   動かした下り：{n.kind} {X}{fmt(t.dep(X))} → {fmt(dep)}  停車延長 {t.holds} → {holds}")
     out = [rebuilt.get(id(t), t) for t in tr + new]

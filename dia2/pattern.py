@@ -32,11 +32,11 @@ class L:
 
 class Cls:
     """1時間に1本ある列車の型。時刻は始発駅の発車を0とした標準の時刻（runtime）＋変数"""
-    def __init__(s, cfg, rt, dir, kind, o, d, frame, note="", parent=None):
+    def __init__(s, cfg, rt, dir, kind, o, d, frame, note="", parent=None, add=()):
         s.dir, s.kind, s.o, s.d, s.frame, s.note, s.parent = dir, kind, o, d, frame, note, parent
         s.key = (dir, note or kind, o, d, frame)
         s.route = cfg.route(o, d); s.idx = {x: i for i, x in enumerate(s.route)}
-        T = rt.run(kind, s.route)
+        T = rt.run(kind, s.route, add=add); s.add = tuple(add)
         s.ca = {x: (a if a is not None else dp) for x, (a, dp, _) in zip(s.route, T)}
         s.cd = {x: (dp if dp is not None else a) for x, (a, dp, _) in zip(s.route, T)}
         s.stop = {x: st for x, (_, _, st) in zip(s.route, T)}

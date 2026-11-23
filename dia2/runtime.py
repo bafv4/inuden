@@ -56,10 +56,11 @@ class Runtime:
             s += e.length; j = int(round(s / d)); ps.append(tot * t[j] / raw)
         return tot, ps
 
-    def run(self, kind, route, holds=None):
-        """種別 kind が route を走るときの (着, 発, 停車) を始発0秒からの秒で。holds＝{駅: 停車延長}"""
+    def run(self, kind, route, holds=None, add=()):
+        """種別 kind が route を走るときの (着, 発, 停車) を始発0秒からの秒で。holds＝{駅: 停車延長}、add＝その列車だけ足す停車駅（2026-11-23 快速を秋田台まで各停に）"""
         holds = holds or {}
         stop = self.cfg.stop_pattern(kind, route)
+        if add: stop = [s or x in add for s, x in zip(stop, route)]
         T = [None] * len(route)
         t = holds.get(route[0], 0); T[0] = (None, t, True)
         si = [i for i, s in enumerate(stop) if s]

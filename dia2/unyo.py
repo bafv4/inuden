@@ -161,9 +161,9 @@ def place(cfg, rt, trains, new, a, log):
         c = byid.get(id(t))
         if c is None: continue
         holds = {x: s.value(V[v]) * U for x, v in c.hold.items() if s.value(V[v])}
-        T = rt.run(t.kind, t.route, holds); dep = s.value(V[c.D]) * U
+        T = rt.run(t.kind, t.route, holds, add=t.add); dep = s.value(V[c.D]) * U
         from train import Train
-        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
+        n = Train.from_run(cfg, t.kind, t.route, T, dep, holds=holds, note=t.note, nolink=t.nolink, add=t.add); n.tag = t.tag; n.src = t.src; n.cars = t.cars; rebuilt[id(t)] = n
     out = [rebuilt.get(id(t), t) for t in day]
     for t in out:                   # 名指しの相手も置きかえる
         if t.src is not None and id(t.src) in rebuilt: t.src = rebuilt[id(t.src)]
