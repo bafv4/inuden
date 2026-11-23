@@ -50,13 +50,13 @@ class Rush(Pattern):
             d0 = int(round(t.dep(t.o) / U)); assert abs(d0 * U - t.dep(t.o)) < 1e-6
             if spec is not None and id(t) in free:
                 sp = spec[id(t)]; c.fixed = False; c.nom = int(sp["nom"] // U) if "nom" in sp else None; c.lo, c.hi = int(sp["lo"] // U), int(sp["hi"] // U); c.D = m.iv(c.lo, c.hi, "D"); holds_var(c)
-                for x, sec in sp.get("min_hold", {}).items():      # 作業の時間など：その駅の停車延長はこれ以上（上限も同じだけ上げる）
-                    c.hold[x] = m.iv(int(sec // U), int(sec // U) + lim(c.kind), "h")
+                for x, sec in sp.get("min_hold", {}).items():      # 作業の時間など：その駅の停車延長はこれ以上（上限も同じだけ上げる。max_hold があればそれまで）
+                    c.hold[x] = m.iv(int(sec // U), int(sp.get("max_hold", {}).get(x, sec + lim(c.kind) * U) // U), "h")
                 for x in list(c.hold):
                     if x not in sp["hold_at"] and x not in sp.get("min_hold", {}): v = int(t.holds.get(x, 0) // U); c.hold[x] = m.iv(v, v, "h")
                 for x, v in t.holds.items():
                     if x not in c.hold and v: c.hold[x] = m.iv(int(v // U), int(v // U), "h")
-                c.hmax = sum(1 for _ in c.hold) * lim(c.kind) + int(sum(sp.get("min_hold", {}).values()) // U)
+                c.hmax = sum(1 for _ in c.hold) * lim(c.kind) + int(sum(sp.get("min_hold", {}).values()) // U) + int(sum(sp.get("max_hold", {}).values()) // U)
                 for x, ev_, sec in sp.get("pins", []): m.rng(c.dep(x) if ev_ == "発" else c.arr(x), sec, sec)
             elif id(t) in free:
                 c.fixed = False; c.nom = d0; c.lo, c.hi = d0 - a.move // U, d0 + a.move // U; c.D = m.iv(c.lo, c.hi, "D"); holds_var(c)

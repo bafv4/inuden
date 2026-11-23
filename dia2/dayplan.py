@@ -138,6 +138,14 @@ def trim(cfg, rt, trains, log):
             drop = [t for t in U_ if t.dep(t.o) < first.arr(first.d)] + [t for t in D_ if t.dep(t.o) > lastu.arr(lastu.d)]
             for t in drop:
                 out.remove(t); g.remove(t); log.append(f"1編成のつながりの外：{t.kind} {t.o}{fmt(t.dep(t.o))}発 → {t.d}（走らせない）")
+            for _ in range(e.get("more", 0)):     # 最後の上りのあと、もう1往復（終電の時刻を過ぎていても）。2026-11-23 本人「奥雲線各停をもう一往復させる」
+                allg = sorted([t for t in trains if name_frame(t)[0] == e["name"]], key=lambda t: t.dep(t.o))
+                X = lastu.d; d1 = next((t for t in allg if t.dir == "D" and t.o == X and t.dep(X) >= lastu.arr(X) + cfg.st(X)["min_turn"]), None)
+                u1 = d1 and next((t for t in allg if t.dir == "U" and t.o == d1.d and t.dep(t.o) >= d1.arr(d1.d) + cfg.st(d1.d)["min_turn"]), None)
+                if not (d1 and u1): log.append(f"もう1往復：{e['name']} の続きの列車が見つからない"); break
+                for t in (d1, u1):
+                    if t not in out: out.append(t); g.append(t)
+                lastu = u1; log.append(f"もう1往復：{d1.kind} {d1.o}{fmt(d1.dep(d1.o))}発・{u1.o}{fmt(u1.dep(u1.o))}発（{u1.d}{fmt(u1.arr(u1.d))}着）")
         for dr, key, pick in (("D", "first_from", min), ("U", "last_to", max)):
             if key not in e: continue
             G = [t for t in g if t.dir == dr]
@@ -158,6 +166,11 @@ def trim(cfg, rt, trains, log):
             if best is None: log.append(f"送り込み：{t.o}→{t.d} はぶつからない時刻が30分以内に見つからなかった（延ばさない）"); continue
             w, n = best
             out[out.index(t)] = n; log.append(f"送り込み：{n.kind} {n.o}{fmt(n.dep(n.o))}発 → {n.d}{fmt(n.arr(n.d))}着（元 {t.o}→{t.d}。{t.o if dr == 'D' else t.d}で {w}秒待つ）")
+    for e in ad.get("short", []):          # 1本だけ途中の駅まで（始発駅の発車はそのまま）。2026-11-23 本人「軒屋23:00発の快速は奥雲線に直通せず、犬塚どまりにしてほしい」
+        hit = [t for t in out if t.kind == e["kind"] and t.o == e["o"] and abs(t.dep(t.o) - hms(e["dep"])) < 1]
+        if len(hit) != 1: log.append(f"途中までにする列車が見つからない：{e}"); continue
+        t = hit[0]; n = cut(cfg, rt, t, t.o, e["to"]); out[out.index(t)] = n
+        log.append(f"途中までにする：{t.kind} {t.o}{fmt(t.dep(t.o))}発 → {e['to']}{fmt(n.arr(n.d))}着（元 {t.d}{fmt(t.arr(t.d))}着）")
     for e in ad.get("replace", []):        # 1本だけ種別を替える（始発駅の発車はそのまま。2026-11-23 本人「犬塚6:17'45発の快速を急行に置き換える」）
         hit = [t for t in out if t.kind == e["kind"] and t.o == e["o"] and abs(t.dep(t.o) - hms(e["dep"])) < 1]
         if len(hit) != 1: log.append(f"種別を替える列車が見つからない：{e}"); continue

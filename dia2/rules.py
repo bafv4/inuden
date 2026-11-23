@@ -233,7 +233,8 @@ class Checker:
         """分割・併合の作業の時間（秒）：直通の列車の両数が split_at で変わるとき、停車延長のうちこのぶんは方針の上限に数えない"""
         cc = self.cfg.raw.get("cars", {})
         if not cc or not t.cars or len(t.cars) != 2 or t.cars[0] == t.cars[1] or x != cc.get("split_at"): return 0
-        return cc.get("cut_sec", 60) if t.cars[0] > t.cars[1] else cc.get("join_sec", 120)
+        from cars import work_wait          # [[cars.work_wait]]：作業の駅で長く止まってよいと決めた列車（2026-11-23）は、そのぶんも数えない
+        return (cc.get("cut_sec", 60) if t.cars[0] > t.cars[1] else cc.get("join_sec", 120)) + work_wait(self.cfg, t)
 
     def policy_violations(self, trains):
         pol = self.cfg.policy; out = []

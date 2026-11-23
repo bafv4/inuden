@@ -52,6 +52,15 @@ def legs(cfg, t):
 def train_key(t): return f"{t.kind} {t.o}{fmt(t.dep(t.o))}→{t.d}"
 
 
+def work_wait(cfg, t):
+    """設定 [[cars.work_wait]]（kind・o・at_dep＝split_at の発車・max 秒）に当たる列車の、作業の駅で足して止まってよい秒。なければ 0"""
+    from config import hms
+    X = cfg.raw.get("cars", {}).get("split_at")
+    for e in cfg.raw.get("cars", {}).get("work_wait", []):
+        if t.kind == e["kind"] and t.o == e["o"] and X in t._i and abs(t.dep(X) - hms(e["at_dep"])) < 1: return e["max"]
+    return 0
+
+
 def goes_far(cfg, t):
     cc = cfg.raw["cars"]; bx = cc["beyond"]
     main = [s for s, _ in next(L for L in cfg.raw["line"] if L["name"] == "本線")["stations"]]
@@ -359,6 +368,8 @@ def run_work():
             spec[id(t)] = {"lo": t.dep(t.o), "hi": t.dep(t.o), "hold_at": {x for x in t.route[i + 1:-1]}, "min_hold": {X: base + w}}
         else:                        # 新狛野の発車はそのまま、新狛野まで（奥雲温泉の発車）を早めてよい
             spec[id(t)] = {"lo": t.dep(t.o) - a.move, "hi": t.dep(t.o), "hold_at": {x for x in t.route[1:i]}, "min_hold": {X: base + w}, "pins": [(X, "発", t.dep(X))]}
+            ww = work_wait(cfg, t)
+            if ww: spec[id(t)]["max_hold"] = {X: base + w + ww}       # 設定 [[cars.work_wait]]：この列車は作業の駅で長く止まってよい（2026-11-23 単線で行き違うため）
     print(f"作業の時間を足す列車 {len(spec)} 本")
     class O: pass
     o = O(); o.pol = {}; o.window = ["4:00", "27:00"]; o.free = ["0:00", "0:00"]; o.extra_range = ["0:00", "0:00"]; o.extras = []
