@@ -200,7 +200,7 @@ platforms = 2
 groups = [ { name = "内側", cap = 1, line = "蓮木線" }, { name = "外側", cap = 1, line = "本線", overflow = "内側" } ]
 sidings = 2
 min_turn = 360
-turn = { always_out = true, out_after = 90, back_before = 120, first_before = 120, group = "内側", stay_side = "dep" }   # stay_side：外に空きがなくホームで待つとき、出る列車の向きの線で数える
+turn = { always_out = true, out_after = 90, back_before = 120, first_before = 120, group = "内側", stay_side = "dep", stay_notes = ["車両回送"] }   # stay_side：外に空きがなくホームで待つとき、出る列車の向きの線で数える
 [station."本位堂"]
 platforms = 2
 [station."就島"]
@@ -421,6 +421,7 @@ tracks = [ { no = 1, dir = "B" }, { no = 2, dir = "B" }, { no = 3, dir = "B" } ]
 pref = { "急行" = [3, 2, 1], "default" = [1, 2, 3] }
 throat_ng = [[2, 1], [3, 1], [3, 2]]              # ぶつかる（到着の番線, 出発の番線）：1番線からの出発は2・3番線への到着と、2番線からの出発は3番線への到着と平面交差
 siding_from = [2, 3]         # 留置線1は2番線の先、留置線2は3番線の先
+siding_map = { "2" = 1, "3" = 2 }   # 番線 → その先の留置線
 stay_turn = 1200             # 20分までの折返しは着いた番線で待つ（留置線へ出入りできる番線が決まるため。2026-11-11）
 night = [1, 2, 3]
 [layout."奥雲温泉"]

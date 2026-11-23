@@ -83,12 +83,12 @@ class Checker:
         stored = stored or {}; occ = {}
         def add(key, s, e, t): occ.setdefault(key, []).append((s, e, t))
         used = set(); pend = {}
-        for D, A in links.items():
+        for D, A in links.items():       # stay_notes：その note どうし（車両だけの回送）の折返しは、always_out の駅でもホームで待てる
             X = D.o; s = self.cfg.st(X); tn = s["turn"]
             if A is not None: used.add(A)
             stay = tn.get("stay_max", self.long)
             if A is None: add(self.turn_key(X, D.dir), D.dep(X) - tn["first_before"], D.dep(X) + self.pad, D)
-            elif not tn.get("always_out") and D.dep(X) - A.arr(X) <= stay: add(self.turn_key(X, A.dir), A.arr(X), D.dep(X) + self.pad, D)
+            elif not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and D.dep(X) - A.arr(X) <= stay: add(self.turn_key(X, A.dir), A.arr(X), D.dep(X) + self.pad, D)
             else: pend.setdefault(X, []).append((A.arr(X) + tn["out_after"], D.dep(X) - tn["back_before"], A, D))
         for X, L in pend.items():
             s = self.cfg.st(X); tn = s["turn"]; free = []

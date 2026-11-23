@@ -145,12 +145,12 @@ def place(cfg, rt, trains, new, a, log):
         for k in ch:
             dep = k.dep(k.o)
             ha = set(k.route[1:-1])         # 運転停車する駅で待ってよい
-            if kind == "after": spec[id(k)] = {"lo": dep, "hi": dep + W, "hold_at": ha}
-            else: spec[id(k)] = {"lo": dep - W, "hi": dep, "hold_at": ha}
+            if kind == "after": spec[id(k)] = {"lo": dep, "hi": dep + W, "hold_at": ha, "nom": dep}
+            else: spec[id(k)] = {"lo": dep - W, "hi": dep, "hold_at": ha, "nom": dep}      # 決めた時刻（nom）からのずれを減点する（必要な直前に運ぶため）
     class O: pass
     o = O(); o.pol = {}; o.window = ["3:00", "27:30"]; o.free = ["0:00", "0:00"]; o.extra_range = ["0:00", "0:00"]; o.extras = []
-    o.move = 0; o.spacing = ["0:00", "0:00"]; o.spacing_w = 0; o.target = 0; o.kgap = {}; o.kinds = set(); o.spec = spec
-    rs = Rush(cfg, rt); rs.relax = set(getattr(a, "relax", set())); rs.soft_cum = True; m, parts = rs.build(day, o)
+    o.move = 3600; o.spacing = ["0:00", "0:00"]; o.spacing_w = 0; o.target = 0; o.kgap = {}; o.kinds = set(); o.spec = spec
+    rs = Rush(cfg, rt); rs.relax = set(getattr(a, "relax", set())); rs.soft_cum = getattr(a, "soft_cum", True); m, parts = rs.build(day, o)
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = a.time; s.parameters.num_workers = a.workers
     st = s.solve(m.m)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE): log.append(f"回送の時刻が決まらなかった（{s.status_name(st)}）"); return None

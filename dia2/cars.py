@@ -293,7 +293,7 @@ def run_plan():
     import unyo
     ap = argparse.ArgumentParser(); ap.add_argument("cmd"); ap.add_argument("day"); ap.add_argument("out")
     ap.add_argument("--config", default=os.path.join(HERE, "inuden.toml")); ap.add_argument("--time", type=float, default=300)
-    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
+    ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2)); ap.add_argument("--no-moves", action="store_true")
     a = ap.parse_args()
     _, _, tr0, meta = load_day(a.day)
     cfg = Config.load(a.config); RT = R_(cfg)
@@ -303,9 +303,9 @@ def run_plan():
     chs, cars, bad = run(cfg, tr)
     if bad: print("両数が決まらない運用がある"); sys.exit(1)
     for t in tr: t.cars = cars[id(t)]
-    log = []; new = car_moves(cfg, chs, cars, log, tr)
+    log = []; new = [] if a.no_moves else car_moves(cfg, chs, cars, log, tr)     # --no-moves：両数だけ決める（車両だけの回送は joint.py で）
     for x in log: print("  ", x)
-    out = unyo.place(cfg, RT, tr, new, a, log)
+    out = unyo.place(cfg, RT, tr, new, a, log) if new else list(tr)
     if out is None: print(log[-1]); sys.exit(1)
     for x in log:
         if x.startswith("線が足りない"): print("  ", x)
@@ -348,7 +348,7 @@ def run_work():
     class O: pass
     o = O(); o.pol = {}; o.window = ["4:00", "27:00"]; o.free = ["0:00", "0:00"]; o.extra_range = ["0:00", "0:00"]; o.extras = []
     o.move = a.move; o.spacing = ["0:00", "0:00"]; o.spacing_w = 0; o.target = 0; o.kgap = {}; o.kinds = set(); o.spec = spec
-    rs = Rush(cfg, rt); rs.soft_cum = True; m, parts = rs.build(tr, o)
+    rs = Rush(cfg, rt); rs.soft_cum = True; rs.relax = set(filter(None, os.environ.get("RELAX", "").split(","))); m, parts = rs.build(tr, o)
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = a.time; s.parameters.num_workers = a.workers
     st = s.solve(m.m)
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE): print("解が見つからなかった：", s.status_name(st)); sys.exit(1)

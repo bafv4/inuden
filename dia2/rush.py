@@ -124,13 +124,13 @@ class Rush(Pattern):
             sid = st.get("sidings", 0)
             if not movable:
                 lay = D.dep(X) - A.arr(X)
-                if not tn.get("always_out") and lay <= tn.get("stay_max", LG): add(X, A.dir, aA, dD + self.pad)
+                if not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and lay <= tn.get("stay_max", LG): add(X, A.dir, aA, dD + self.pad)
                 else:
                     add(X, A.dir, aA, aA + tn["out_after"]); add(X, D.dir, dD - tn["back_before"], dD + self.pad)
                     if sid and lay > tn["out_after"] + tn["back_before"]: m.cum_add((X, "留置", ""), aA + tn["out_after"], dD - tn["back_before"])      # 外で待つ編成は留置線を使う
                 continue
             if "turn" not in self.relax: m.ge(dD - aA, st["min_turn"])                     # 組み合わせを保つ
-            if tn.get("always_out"):
+            if (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))):
                 add(X, A.dir, aA, aA + tn["out_after"]); add(X, D.dir, dD - tn["back_before"], dD + self.pad)
                 if sid:                                        # 外で待つあいだ留置線を使う（待つ時間が短く、出てすぐ戻るときは使わない）
                     bo = m.bv("bo"); m.ge(dD - aA, tn["out_after"] + tn["back_before"] + U, enf=[bo]); m.rng(dD - aA, None, tn["out_after"] + tn["back_before"], enf=[-bo])

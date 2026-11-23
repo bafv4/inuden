@@ -64,7 +64,7 @@ def items_of(cfg, trains, links):
         if A is not None: used.add(id(A))
         stay = lay.get("stay_turn", tn.get("stay_max", LG))
         if A is None: add(X, D.dir, D.dep(X) - tn["first_before"], D.dep(X) + pad, D, "dep", None, D, "back" if s.get("sidings") else None)
-        elif not tn.get("always_out") and D.dep(X) - A.arr(X) <= stay: add(X, A.dir, A.arr(X), D.dep(X) + pad, D, "turn", A, D)
+        elif not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and D.dep(X) - A.arr(X) <= stay: add(X, A.dir, A.arr(X), D.dep(X) + pad, D, "turn", A, D)
         else: pend[X].append((A.arr(X) + tn["out_after"], D.dep(X) - tn["back_before"], A, D))
     for X, L in pend.items():
         s = cfg.st(X); tn = s["turn"]; free = []
@@ -134,6 +134,27 @@ def wait_from(t):
     """切り離した車両がホームで回送を待ちはじめる時刻（車両だけの回送の名前の @ のあと）"""
     tg = t.tag or ""
     return int(tg.rsplit("@", 1)[1]) if t.note == "車両回送" and "@" in tg else None
+
+
+def car_events(cfg, trains):
+    """切り離した車両の出入り（駅 → [(時刻, 両数の増減)]）：増結・切り離し・置く・出す・夜の組み替え（cars.py の帳簿）。車両だけの回送は入れない"""
+    import cars as C
+    real = [t for t in trains if t.note != "車両回送"]
+    chs, cars, badc = C.run(cfg, real); ev, morning, night = C.ledger(cfg, chs, cars)
+    E = defaultdict(list)
+    for X, L in ev.items():
+        for tm, d, t, w in L: E[X].append((tm, d))
+    first = defaultdict(lambda: None); last = defaultdict(lambda: None)
+    for ch in chs:
+        X = ch[0].o; tm = ch[0].dep(X)
+        if first[X] is None or tm < first[X]: first[X] = tm
+        Y = ch[-1].d; tm = ch[-1].arr(Y)
+        if last[Y] is None or tm > last[Y]: last[Y] = tm
+    for X in set(morning) | set(night):
+        d = sum(morning.get(X, [])) - sum(night.get(X, []))
+        if d > 0: E[X].append((first[X], -d))
+        elif d < 0: E[X].append((last[X], -d))
+    return E
 
 
 def car_stock(cfg, trains):
@@ -252,7 +273,7 @@ def stock_intervals(stock):
     return out
 
 
-def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None):
+def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None, trip=None):
     """its：在線、stays：置く編成、fixed_side：折返しのあいだに留置線へ出る (始め, 終わり, 両数)、stock：切り離した車両 (朝の両数, [(時刻, 両数)])"""
     m = cp_model.CpModel(); x = {}; obj = []; per = defaultdict(list); NONE = 0
     def iv(s_, e_, lit, nm):
@@ -284,7 +305,39 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None):
                 m.add_bool_or([x[ka, q] for q in sf if (ka, q) in x] + [v.negated()]); m.add_bool_or([x[kd, q] for q in sf if (kd, q) in x] + [v.negated()])
         nv = m.new_bool_var(f"yn{j}"); y[j, None] = nv; lits.append(nv); obj.append(100000 * nv)
         m.add_exactly_one(lits)
-    if cap and (pool or fixed_side or stock):
+    st.trips = []
+    if trip is not None:              # 一緒に解く（joint.py）：切り離した車両の両数と車両だけの回送を、時間の区切りごとの式で
+        G = trip.get("slot", 300); K = DAY // G; sc = S.get("siding_cars", 8); nsd = S.get("sidings", 0)
+        evk = [0] * K
+        for tm, d in trip["events"]: evk[int(tm % DAY) // G] += d
+        def cover(a_, b_): return range(a_ // G, min(K, -(-b_ // G)))
+        fc = [0] * K; fl = [0] * K
+        for s_, e_, d in fixed_side:
+            for a_, b_ in cyc(s_, e_):
+                for k in cover(a_, b_): fc[k] += d; fl[k] += 1
+        yk = defaultdict(list)
+        for j, sy in enumerate(stays):
+            if (j, "side") not in y: continue
+            s0 = sy["ia"]["e"]; e0 = sy["idp"]["s"] + (DAY if sy["wrap"] else 0); c_ = (sy["ia"]["A"].cars or [8])[-1]
+            for a_, b_ in cyc(s0, e0):
+                for k in cover(a_, b_): yk[k].append((c_, y[j, "side"]))
+        L0 = m.new_int_var(0, 400, "L0"); ok = trip.get("route", True)
+        inn = [m.new_int_var(0, 4 if ok else 0, f"in{k}") for k in range(K)]; out = [m.new_int_var(0, 4 if ok else 0, f"out{k}") for k in range(K)]
+        ui = [m.new_bool_var(f"ui{k}") for k in range(K)]; uo = [m.new_bool_var(f"uo{k}") for k in range(K)]
+        for k in range(K): m.add(inn[k] <= 4 * ui[k]); m.add(out[k] <= 4 * uo[k])
+        over = m.new_int_var(0, 200, "over"); overn = m.new_int_var(0, 16, "overn"); obj.append(100000 * over); obj.append(100000 * overn)
+        cum = 0; Sk = []
+        li = -(-trip.get("lead_in", 0) // G); lo_ = -(-trip.get("lag_out", 0) // G)     # 運んでくる車両は lead_in 秒前に着いて置かれ、運び出す車両は lag_out 秒あとまで置かれる
+        for k in range(K):
+            cum = cum + evk[k] + 2 * (inn[(k + li) % K] - out[(k - lo_) % K]); S_ = L0 + cum; Sk.append(S_)
+            m.add(S_ >= 0)
+            ln = m.new_int_var(0, 64, f"ln{k}"); m.add(sc * ln >= S_)
+            m.add(S_ + sum(c_ * v for c_, v in yk[k]) + fc[k] <= sc * nsd + over)
+            m.add(ln + sum(v for c_, v in yk[k]) + fl[k] <= nsd + overn)
+        m.add(sum(evk) + 2 * sum(inn[k] - out[k] for k in range(K)) == 0)      # 1日で元の両数に戻る
+        obj.append(trip.get("w_trip", 3000) * (sum(ui) + sum(uo))); obj.append(trip.get("w_hold", 1) * sum(Sk))
+        st.over = over; st.overn = overn; st._trip = (inn, out, L0, G, K)
+    elif cap and (pool or fixed_side or stock):
         # 留置線などは、両数（1線に siding_cars 両まで）と本数（1線に1編成。切り離した車両は siding_cars 両ごとに1線）の両方で数える
         I = [z for z, _ in pool]; Dm = [d for _, d in pool]; Dn = [1 for _ in pool]
         sc = S.get("siding_cars", 8)
@@ -294,6 +347,28 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None):
         over = m.new_int_var(0, 64, "over"); obj.append(100000 * over); overn = m.new_int_var(0, 16, "overn"); obj.append(100000 * overn)
         m.add_cumulative(I, Dm, cap + over); m.add_cumulative(I, Dn, S.get("sidings", 0) + overn); st.over = over; st.overn = overn
     else: st.over = None; st.overn = None
+    smap = st.L.get("siding_map")         # {"番線": 留置線の番号}：番線の先に留置線がある駅（蓮木市）。その番線から出入りする編成は、その留置線を使う
+    if smap:
+        SI = defaultdict(list)
+        sides_ = {}
+        for k, it in enumerate(its):
+            sd = it.get("side")
+            if isinstance(sd, dict): sides_.setdefault(id(sd), [sd, None, None])[1 if it["role"] == "arr" else 2] = k
+        for sd, ka, kd in sides_.values():
+            if ka is None or kd is None: continue
+            for p_, q in smap.items():
+                p_ = int(p_)
+                if (ka, p_) in x:
+                    for a_, b_ in cyc(sd["out"], sd["back"]): SI[q].append(m.new_optional_interval_var(a_, b_ - a_, b_, x[ka, p_], f"sm{ka}_{q}"))
+        for j, sy in enumerate(stays):
+            if (j, "side") not in y: continue
+            ka = kof[id(sy["ia"])]; s0 = sy["ia"]["e"]; e0 = sy["idp"]["s"] + (DAY if sy["wrap"] else 0)
+            for p_, q in smap.items():
+                p_ = int(p_)
+                if (ka, p_) not in x: continue
+                b_ = m.new_bool_var(f"sb{j}_{q}"); m.add_bool_and([y[j, "side"], x[ka, p_]]).only_enforce_if(b_); m.add_bool_or([y[j, "side"].negated(), x[ka, p_].negated(), b_])
+                for a_, c_ in cyc(s0, e0): SI[q].append(m.new_optional_interval_var(a_, c_ - a_, c_, b_, f"ss{j}_{q}"))
+        for q, I in SI.items(): m.add_no_overlap(I)
     for p, I in per.items(): m.add_no_overlap(I)
     th = cfg.st(st.X).get("throat", 90) if st.terminal else 0
     if st.terminal:                   # 終点の入口：到着（turn・arr）と出発（turn・dep）
@@ -314,6 +389,11 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None):
         it["cost"] = next((c for p, c in options(st, it) if p == it["p"]), 100000)
     for j, sy in enumerate(stays): sy["place"] = next((p for (jj, p), v in y.items() if jj == j and s.value(v)), None)
     st.over_v = s.value(st.over) if st.over is not None else 0; st.overn_v = s.value(st.overn) if st.overn is not None else 0
+    if getattr(st, "_trip", None):
+        inn, out, L0, G, K = st._trip; st.L0 = s.value(L0)
+        for k in range(K):
+            if s.value(inn[k]): st.trips.append(("in", 2 * s.value(inn[k]), k * G))
+            if s.value(out[k]): st.trips.append(("out", 2 * s.value(out[k]), k * G))
     return its, s.status_name(r)
 
 
@@ -410,8 +490,9 @@ def main():
         def span(z): return cyc(z["out"], z["back"] + (DAY if z.get("wrap") else 0))
         def free_(q, z): return all(not (a1 < b2 and a2 < b1) for a1, b1 in span(z) for a2, b2 in occ[q])
         for z in L:
-            if X == "蓮木市" and sf:
-                k = sf.index(z["p_out"]) + 1 if z["p_out"] in sf else None
+            smap = St(cfg, X).L.get("siding_map")
+            if smap:
+                k = smap.get(str(z["p_out"]))
                 if k is not None and not free_(k, z): k = None
             else: k = next((q for q in range(1, n + 1) if free_(q, z)), None)
             if k is None: problems.append(("引上線などが足りない", X, fmt(z["out"]), str(z["A"]))); continue
