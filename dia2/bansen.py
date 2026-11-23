@@ -115,7 +115,7 @@ def stays_of(items):
         if X in at:                       # 増結・切り離しのできる駅：夜を越す編成だけ（cars.ledger と同じ組み方）。ほかは切り離した車両と同じに数える
             E = sorted([i for i in arrs[X] if i["A"].arr(X) >= nf], key=lambda i: i["A"].arr(X)); S_ = sorted([i for i in deps[X] if i["D"].dep(X) < mu], key=lambda i: i["D"].dep(X))
             n = min(len(E), len(S_))
-            for ia, idp in zip(E[len(E) - n:], S_[:n]): out.append(dict(X=X, ia=ia, idp=idp, wrap=True))
+            for ia, idp in zip(E[len(E) - n:], S_[:n]): out.append(dict(X=X, ia=ia, idp=idp, wrap=True, night_grp=X))     # 組み方は solve_station で選ぶ（着いた順は初めの形）
             continue
         ev = sorted([(i["A"].arr(X), 1, i) for i in arrs[X]] + [(i["D"].dep(X), -1, i) for i in deps[X]], key=lambda z: (z[0], -z[1]))
         c = 0; low = 0
@@ -123,8 +123,9 @@ def stays_of(items):
         k = -low; q = [(i, True) for i in sorted(arrs[X], key=lambda i: i["s"])[len(arrs[X]) - k:]] if k else []
         for tm, d, i in ev:
             if d > 0: q.append((i, False))
-            else:
-                ia, wrap = q.pop(0); out.append(dict(X=X, ia=ia, idp=i, wrap=wrap))
+            else:             # 同じ種別の編成を先に充てる（奥雲温泉：奥雲線の各停と快速が夜を越す。2026-11-23）。なければ着いた順
+                j = next((k for k, (ia_, w_) in enumerate(q) if ia_["A"].kind == i["D"].kind), 0)
+                ia, wrap = q.pop(j); out.append(dict(X=X, ia=ia, idp=i, wrap=wrap))
         left = [ia for ia, w in q if not w]
         if len(left) != k: bad.append((X, len(left), k))
     return out, bad
@@ -165,9 +166,12 @@ def car_stock(cfg, trains):
     E = defaultdict(list)
     for X, L in ev.items():
         for tm, d, t, w in L: E[X].append((tm, d))
+    cont = {id(t.src) for t in trains if t.note == "車両回送" and t.src is not None and t.src.note == "車両回送"}
     for t in trains:
-        if t.note == "車両回送" and t.cars:
-            E[t.o].append((t.dep(t.o), -t.cars[0])); E[t.d].append((t.arr(t.d), t.cars[0]))
+        if t.note == "車両回送" and t.cars:     # 途中の駅で折り返すあいだ（次の区間へ続く）は在線（turn・留置線へ出る）で数えるので、ここでは数えない（2026-11-23 学院前で二重に数えていた）
+            # 着いてから out_after のあいだはホーム（在線の arr）にいるので、留置線などにはそのあとから数える（2026-11-23 蓮木市で30秒重なって見えていた）。出る側は、切り離してすぐホームから出る車両があるので発車の時刻のまま
+            if not (t.src is not None and t.src.note == "車両回送"): E[t.o].append((t.dep(t.o), -t.cars[0]))
+            if id(t) not in cont: E[t.d].append((t.arr(t.d) + cfg.st(t.d)["turn"]["out_after"], t.cars[0]))
             tf = wait_from(t)
             if tf is not None: E[t.o].append((tf, -t.cars[0])); E[t.o].append((t.dep(t.o), t.cars[0]))     # ホームで待つあいだは留置線に数えない
     # 夜を越す編成の組み替え：朝に出る編成の両数の合計が夜に着いた編成より多ければ、朝いちばんの発車で置いてある車両をつなぐ（少なければ夜に切り離して置く）
@@ -287,24 +291,38 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None, trip=Non
         m.add_exactly_one(lits)
     # 置き場：ホーム（layout の night）か、留置線・引上線・車庫（まとめて両数で数える）
     kof = {id(it): k for k, it in enumerate(its)}; sf = st.L.get("siding_from"); night = st.L.get("night", [])
-    S = cfg.st(st.X); cap = S.get("sidings", 0) * S.get("siding_cars", 8); y = {}; pool = []
+    S = cfg.st(st.X); cap = S.get("sidings", 0) * S.get("siding_cars", 8); pool = []
+    # 置き方の候補：(着いた編成, 出る編成) の組。増結・切り離しのできる駅の夜を越す編成は、どの朝の列車に充てるかも選ぶ（2026-11-23 秋田台：着いた順の決め打ちでは置き場が詰まった）
+    cand = []; grp = defaultdict(list)
     for j, sy in enumerate(stays):
-        ka, kd = kof[id(sy["ia"])], kof[id(sy["idp"])]; s0 = sy["ia"]["e"]; e0 = sy["idp"]["s"] + (DAY if sy["wrap"] else 0)
-        cars_ = (sy["ia"]["A"].cars or [8])[-1]; lits = []
+        if sy.get("night_grp"): grp[sy["night_grp"]].append(j)
+        else: cand.append(dict(j=j, ia=sy["ia"], idp=sy["idp"], wrap=sy["wrap"], z=None))
+    for g, js in grp.items():
+        D_ = [stays[j]["idp"] for j in js]; zs = {}
+        for ai, j in enumerate(js):
+            for di, idp in enumerate(D_):
+                v = m.new_bool_var(f"z{j}_{di}"); zs[ai, di] = v; obj.append((0 if ai == di else 5) * v)
+                cand.append(dict(j=j, ia=stays[j]["ia"], idp=idp, wrap=True, z=v))
+        for ai in range(len(js)): m.add_exactly_one([zs[ai, di] for di in range(len(D_))])
+        for di in range(len(D_)): m.add_exactly_one([zs[ai, di] for ai in range(len(js))])
+    for ci, c in enumerate(cand):
+        ka, kd = kof[id(c["ia"])], kof[id(c["idp"])]; s0 = c["ia"]["e"]; e0 = c["idp"]["s"] + (DAY if c["wrap"] else 0)
+        cars_ = (c["ia"]["A"].cars or [8])[-1]; lits = []; c["y"] = {}; c["s0"] = s0; c["e0"] = e0; c["cars"] = cars_
         for p in night:
-            v = m.new_bool_var(f"y{j}_{p}"); y[j, p] = v; lits.append(v)
-            per[p].extend(iv(s0, e0, v, f"s{j}_{p}"))
+            v = m.new_bool_var(f"y{ci}_{p}"); c["y"][p] = v; lits.append(v)
+            per[p].extend(iv(s0, e0, v, f"s{ci}_{p}"))
             if (ka, p) in x: m.add_implication(v, x[ka, p])
             else: m.add(v == 0)
             if (kd, p) in x: m.add_implication(v, x[kd, p])
             else: m.add(v == 0)
         if cap:
-            v = m.new_bool_var(f"y{j}_side"); y[j, "side"] = v; lits.append(v)
-            for z in iv(s0, e0, v, f"ps{j}"): pool.append((z, cars_))
+            v = m.new_bool_var(f"y{ci}_side"); c["y"]["side"] = v; lits.append(v)
+            for z in iv(s0, e0, v, f"ps{ci}"): pool.append((z, cars_))
             if sf:
                 m.add_bool_or([x[ka, q] for q in sf if (ka, q) in x] + [v.negated()]); m.add_bool_or([x[kd, q] for q in sf if (kd, q) in x] + [v.negated()])
-        nv = m.new_bool_var(f"yn{j}"); y[j, None] = nv; lits.append(nv); obj.append(100000 * nv)
-        m.add_exactly_one(lits)
+        nv = m.new_bool_var(f"yn{ci}"); c["y"][None] = nv; lits.append(nv); obj.append(100000 * nv)
+        if c["z"] is None: m.add_exactly_one(lits)
+        else: m.add(sum(lits) == c["z"])
     st.trips = []
     if trip is not None:              # 一緒に解く（joint.py）：切り離した車両の両数と車両だけの回送を、時間の区切りごとの式で
         G = trip.get("slot", 300); K = DAY // G; sc = S.get("siding_cars", 8); nsd = S.get("sidings", 0)
@@ -316,24 +334,25 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None, trip=Non
             for a_, b_ in cyc(s_, e_):
                 for k in cover(a_, b_): fc[k] += d; fl[k] += 1
         yk = defaultdict(list)
-        for j, sy in enumerate(stays):
-            if (j, "side") not in y: continue
-            s0 = sy["ia"]["e"]; e0 = sy["idp"]["s"] + (DAY if sy["wrap"] else 0); c_ = (sy["ia"]["A"].cars or [8])[-1]
-            for a_, b_ in cyc(s0, e0):
-                for k in cover(a_, b_): yk[k].append((c_, y[j, "side"]))
+        for c in cand:
+            if "side" not in c["y"]: continue
+            for a_, b_ in cyc(c["s0"], c["e0"]):
+                for k in cover(a_, b_): yk[k].append((c["cars"], c["y"]["side"]))
         L0 = m.new_int_var(0, 400, "L0"); ok = trip.get("route", True)
         inn = [m.new_int_var(0, 4 if ok else 0, f"in{k}") for k in range(K)]; out = [m.new_int_var(0, 4 if ok else 0, f"out{k}") for k in range(K)]
         ui = [m.new_bool_var(f"ui{k}") for k in range(K)]; uo = [m.new_bool_var(f"uo{k}") for k in range(K)]
         for k in range(K): m.add(inn[k] <= 4 * ui[k]); m.add(out[k] <= 4 * uo[k])
         over = m.new_int_var(0, 200, "over"); overn = m.new_int_var(0, 16, "overn"); obj.append(100000 * over); obj.append(100000 * overn)
+        wk = trip.get("w_over_slot", 5000)      # あふれている区切り1つごと（線1本・4両あたり）。いちばん多いときだけを数えると、一度あふれたらほかの時間もあふれさせてよいことになる（2026-11-23 犬塚）
         cum = 0; Sk = []
         li = -(-trip.get("lead_in", 0) // G); lo_ = -(-trip.get("lag_out", 0) // G)     # 運んでくる車両は lead_in 秒前に着いて置かれ、運び出す車両は lag_out 秒あとまで置かれる
         for k in range(K):
             cum = cum + evk[k] + 2 * (inn[(k + li) % K] - out[(k - lo_) % K]); S_ = L0 + cum; Sk.append(S_)
             m.add(S_ >= 0)
             ln = m.new_int_var(0, 64, f"ln{k}"); m.add(sc * ln >= S_)
-            m.add(S_ + sum(c_ * v for c_, v in yk[k]) + fc[k] <= sc * nsd + over)
-            m.add(ln + sum(v for c_, v in yk[k]) + fl[k] <= nsd + overn)
+            ok_ = m.new_int_var(0, 200, f"ok{k}"); onk = m.new_int_var(0, 16, f"on{k}"); m.add(ok_ <= over); m.add(onk <= overn); obj.append(wk * onk); obj.append((wk // 4) * ok_)
+            m.add(S_ + sum(c_ * v for c_, v in yk[k]) + fc[k] <= sc * nsd + ok_)
+            m.add(ln + sum(v for c_, v in yk[k]) + fl[k] <= nsd + onk)
         m.add(sum(evk) + 2 * sum(inn[k] - out[k] for k in range(K)) == 0)      # 1日で元の両数に戻る
         obj.append(trip.get("w_trip", 3000) * (sum(ui) + sum(uo))); obj.append(trip.get("w_hold", 1) * sum(Sk))
         st.over = over; st.overn = overn; st._trip = (inn, out, L0, G, K)
@@ -360,14 +379,14 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None, trip=Non
                 p_ = int(p_)
                 if (ka, p_) in x:
                     for a_, b_ in cyc(sd["out"], sd["back"]): SI[q].append(m.new_optional_interval_var(a_, b_ - a_, b_, x[ka, p_], f"sm{ka}_{q}"))
-        for j, sy in enumerate(stays):
-            if (j, "side") not in y: continue
-            ka = kof[id(sy["ia"])]; s0 = sy["ia"]["e"]; e0 = sy["idp"]["s"] + (DAY if sy["wrap"] else 0)
+        for ci, c in enumerate(cand):
+            if "side" not in c["y"]: continue
+            ka = kof[id(c["ia"])]; ys = c["y"]["side"]
             for p_, q in smap.items():
                 p_ = int(p_)
                 if (ka, p_) not in x: continue
-                b_ = m.new_bool_var(f"sb{j}_{q}"); m.add_bool_and([y[j, "side"], x[ka, p_]]).only_enforce_if(b_); m.add_bool_or([y[j, "side"].negated(), x[ka, p_].negated(), b_])
-                for a_, c_ in cyc(s0, e0): SI[q].append(m.new_optional_interval_var(a_, c_ - a_, c_, b_, f"ss{j}_{q}"))
+                b_ = m.new_bool_var(f"sb{ci}_{q}"); m.add_bool_and([ys, x[ka, p_]]).only_enforce_if(b_); m.add_bool_or([ys.negated(), x[ka, p_].negated(), b_])
+                for a_, c_ in cyc(c["s0"], c["e0"]): SI[q].append(m.new_optional_interval_var(a_, c_ - a_, c_, b_, f"ss{ci}_{q}"))
         for q, I in SI.items(): m.add_no_overlap(I)
     for p, I in per.items(): m.add_no_overlap(I)
     th = cfg.st(st.X).get("throat", 90) if st.terminal else 0
@@ -387,7 +406,9 @@ def solve_station(cfg, st, its, a, stays=(), fixed_side=(), stock=None, trip=Non
     for k, it in enumerate(its):
         it["p"] = next((p for (kk, p), v in x.items() if kk == k and s.value(v)), None)
         it["cost"] = next((c for p, c in options(st, it) if p == it["p"]), 100000)
-    for j, sy in enumerate(stays): sy["place"] = next((p for (jj, p), v in y.items() if jj == j and s.value(v)), None)
+    for c in cand:
+        if c["z"] is not None and not s.value(c["z"]): continue
+        sy = stays[c["j"]]; sy["idp"] = c["idp"]; sy["place"] = next((p for p, v in c["y"].items() if s.value(v)), None)
     st.over_v = s.value(st.over) if st.over is not None else 0; st.overn_v = s.value(st.overn) if st.overn is not None else 0
     if getattr(st, "_trip", None):
         inn, out, L0, G, K = st._trip; st.L0 = s.value(L0)
