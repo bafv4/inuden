@@ -286,6 +286,9 @@ def unyo_page(day, out):
             elif CO(b) > CD(a): EV.append((b.dep(b.o), 2, "join", b.o, CO(b) - CD(a), c, b))
     for t in hauls:
         EV.append((t.dep(t.o), 2, "hdep", t.o, t.cars[0], None, t)); EV.append((t.arr(t.d), 1, "harr", t.d, t.cars[0], None, t))
+    LATE = {id(c) for c in base if c[0].dep(c[0].o) >= T(12, 0)}     # 昼から後に始まる運用（夜の車庫どうしの回送など）：朝から編成を取り置かず、始まる時刻にその駅の車両で組む（2026-11-23）
+    for c in base:
+        if id(c) in LATE: EV.append((c[0].dep(c[0].o) - 1, 2, "start", c[0].o, CO(c[0]), c, c[0]))
     EV.sort(key=lambda e: (e[0], e[1]))
     class Unit:
         n = 0
@@ -302,12 +305,19 @@ def unyo_page(day, out):
             else: return None
         return got
     bad = []
-    def run_day(comp, pool, dayno):
+    def run_day(comp, pool, dayno, rec=None):
+        """rec を渡すと、駅ごと・長さごとに、その日に置いてある編成の数のいちばん少ないときを入れる（ずっと使われない編成を外すため）"""
         new = []; riding = {}
+        def note_pool():
+            if rec is None: return
+            for X in set(pool) | {k[0] for k in rec}:
+                for sz in (2, 4):
+                    v = sum(1 for u in pool.get(X, []) if u.size == sz); rec[(X, sz)] = min(rec.get((X, sz), v), v)
         for no, us in comp.items():
             for i, u in enumerate(us): u.log.append((dayno, 0, "朝", BYNO[no][0].o, "基本" + no if i == 0 else f"付属{no}-{i}"))      # 付属の番号は編成の中の位置（2026-11-23 長さの違う付属が2本付くと、名前が別の編成を指していた）
         for X, L in pool.items():
             for u in L: u.log.append((dayno, 0, "朝", X, "留置"))
+        note_pool()
         def take(X, n, tm, why):
             got = pick(pool[X], n)
             if got is None:
@@ -332,6 +342,10 @@ def unyo_page(day, out):
                 for u in us: u.log.append((dayno, tm, "回送発", X, t.d))
             elif kind == "harr":
                 for u in riding.pop(id(t)): pool[X].append(u); u.log.append((dayno, tm, "回送着", X, t.o))
+            elif kind == "start":
+                us = take(X, n, tm, f"運用{uno(c)}の始まり"); comp[uno(c)] = us
+                for u in us: u.log.append((dayno, tm, "増結", X, uno(c)))
+            note_pool()
         for no, us in comp.items():
             c = BYNO[no]
             for u in us: u.log.append((dayno, c[-1].arr(c[-1].d), "夜", c[-1].d, no))
@@ -346,7 +360,7 @@ def unyo_page(day, out):
         for X in at: at[X].sort(key=lambda u: (u.log[-1][1], u.id))
         ncomp = {}; npool = defaultdict(list); new = []
         for X in sorted(set(at) | {c[0].o for c in base}):
-            A = at[X]; S = sorted([c for c in base if c[0].o == X], key=lambda c: c[0].dep(X))
+            A = at[X]; S = sorted([c for c in base if c[0].o == X and id(c) not in LATE], key=lambda c: c[0].dep(X))
             def get(sz, why):
                 for u in A:
                     if u.size == sz: A.remove(u); return u
@@ -360,9 +374,11 @@ def unyo_page(day, out):
                     else: ncomp[uno(c)] += [get(2, ""), get(2, "")]
                     r -= 4
             npool[X] = list(A)
+        for c in base:
+            if id(c) in LATE: ncomp[uno(c)] = []
         return ncomp, npool, new
     comp = {}; pool = defaultdict(list)
-    for c in base: comp[uno(c)] = make(c, CO(c[0]), lambda sz, why: Unit(sz))
+    for c in base: comp[uno(c)] = [] if id(c) in LATE else make(c, CO(c[0]), lambda sz, why: Unit(sz))
     hist = []; sig_prev = None; steady = None
     for d in range(1, 41):
         sig = (tuple(sorted((no, tuple(u.size for u in us)) for no, us in comp.items())), tuple(sorted((X, tuple(sorted(u.size for u in L))) for X, L in pool.items() if L)))
@@ -372,6 +388,24 @@ def unyo_page(day, out):
         if sig == sig_prev and not new_d and not new_n and steady is None: steady = d
         sig_prev = sig
         if steady and d >= steady + 1: break
+    n_before = Unit.n
+    # 落ち着いた日に、駅に一日じゅう置いたままの編成（置いてある数のいちばん少ないときの数）を外し、また回す。外せるものがなくなるまで（2026-11-23 本人「編成の数が多い理由を調べて減らす」：
+    # はじめは車両を置いていない状態から回して、足りないたびに足すので、1日目などに足した編成が余ったまま回り続けていた）
+    removed = 0
+    for _ in range(30):
+        rec = {}; d += 1
+        new_d = run_day(comp, pool, d, rec); comp, pool, new_n = night(comp, pool)
+        rm = {k: v for k, v in rec.items() if v > 0}
+        if not rm and not new_d and not new_n: break
+        for (X, sz), k in rm.items():
+            for _ in range(k):
+                u = next((u for u in pool.get(X, []) if u.size == sz), None)
+                if u is not None: pool[X].remove(u); removed += 1
+    for _ in range(3):               # 外したあと、足すものがない日が続くことを確かめる
+        d += 1; new_d = run_day(comp, pool, d); comp, pool, new_n = night(comp, pool)
+        hist.append((d, len(new_d), len(new_n), Unit.n))
+        if new_d or new_n: print("   注意：外したあとに足した編成がある", new_d[:3], new_n[:3])
+    print(f"   ずっと置いたままの編成を外した：{removed} 本")
     for b in bad[:5]: print("   注意：", b)
     units = {}
     for us in comp.values():
@@ -439,6 +473,30 @@ def unyo_page(day, out):
         if best[0][:2] == (0, len({r["size"] for r in roles.values()})): break
     bs, pi = best
     CYC = sorted(cycles(pi), key=lambda c: -len(c))
+    if os.environ.get("DEBUG_UNYO"):        # 原因を探すとき：その時刻に、各編成がどこにいるか（走っている・駅で待つ・運用の始まりを待つ）
+        tq = int(os.environ["DEBUG_UNYO"]) if os.environ["DEBUG_UNYO"].isdigit() else T(8, 20)
+        where = Counter(); idle = []
+        for u in units.values():
+            lg = [x for x in u.log if x[0] == DD and x[1] <= tq]
+            if not lg: continue
+            _, tm, kind, X, info = lg[-1]
+            if kind == "朝" and info != "留置":
+                no = info[2:].split("-")[0]; c0 = BYNO[no][0]; c9 = BYNO[no][-1]
+                if c0.dep(c0.o) <= tq <= c9.arr(c9.d): where["走る運用に付いている"] += u.size
+                else: where[f"運用の始まりを待つ（{X}）"] += u.size; idle.append((no, X, fmt(c0.dep(c0.o)), u.size))
+            elif kind == "増結": where["走る運用に付いている"] += u.size
+            elif kind == "回送発": where["車両だけの回送で運ばれている"] += u.size
+            else: where[f"駅・車庫で待つ（{X}）"] += u.size
+        print("   ", fmt(tq), "に各編成がいるところ（両）：", dict(sorted(where.items(), key=lambda z: -z[1])))
+        print("    運用の始まりを待つ編成：", sorted(idle, key=lambda z: z[2])[:20])
+        print("    足した編成（日, その日に足した, 夜に足した, 総数）：", hist)
+        never = Counter((r["start"], r["size"]) for nm, r in roles.items() if all(x[2] in ("朝", "夜") for x in r["log"]) and nm.startswith("留置"))
+        print("    1日じゅう使われない編成（駅, 両数）：", dict(never))
+        use = defaultdict(list)
+        for nm, r in roles.items():
+            ev = [(x[1], x[2], x[3]) for x in r["log"] if x[2] not in ("朝", "夜")]
+            if nm.startswith("留置") and ev: use[(r["start"], r["size"])].append(fmt(ev[0][0]) + ev[0][1])
+        print("    留置で朝を迎える編成の最初の出番：", {k: sorted(v) for k, v in use.items()})
     n4 = sum(1 for u in units.values() if u.size == 4); n2 = sum(1 for u in units.values() if u.size == 2)
     print(f"   運用：基本 {len(base)} 本（" + "、".join(f"{k} {v}" for k, v in cnt.items()) + f"）、編成 {len(units)} 本（4両 {n4}・2両 {n2}）、落ち着いた日 {steady}、日またぎの順序 {s0} → {bs}")
     # ---- ページ（src/unyo.py と同じ形）
