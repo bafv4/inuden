@@ -158,6 +158,12 @@ def trim(cfg, rt, trains, log):
             if best is None: log.append(f"送り込み：{t.o}→{t.d} はぶつからない時刻が30分以内に見つからなかった（延ばさない）"); continue
             w, n = best
             out[out.index(t)] = n; log.append(f"送り込み：{n.kind} {n.o}{fmt(n.dep(n.o))}発 → {n.d}{fmt(n.arr(n.d))}着（元 {t.o}→{t.d}。{t.o if dr == 'D' else t.d}で {w}秒待つ）")
+    for e in ad.get("replace", []):        # 1本だけ種別を替える（始発駅の発車はそのまま。2026-11-23 本人「犬塚6:17'45発の快速を急行に置き換える」）
+        hit = [t for t in out if t.kind == e["kind"] and t.o == e["o"] and abs(t.dep(t.o) - hms(e["dep"])) < 1]
+        if len(hit) != 1: log.append(f"種別を替える列車が見つからない：{e}"); continue
+        t = hit[0]; T = rt.run(e["to"], t.route, {})
+        n = Train.from_run(cfg, e["to"], t.route, T, t.dep(t.o), note=t.note, nolink=t.nolink); n.tag = t.tag
+        out[out.index(t)] = n; log.append(f"種別を替える：{t.kind} {t.o}{fmt(t.dep(t.o))}発 → {e['to']}（{t.d}{fmt(t.arr(t.d))}着 → {fmt(n.arr(n.d))}着）")
     for e in ad.get("local", []):          # 1本だけ、ある駅まで各駅に止める（2026-11-23 本人「犬塚5:32発の快速を秋田台まで各停にしてほしい」）。to から先の時刻は変えない
         hit = [t for t in out if t.kind == e["kind"] and t.o == e["o"] and abs(t.dep(t.o) - hms(e["dep"])) < 1]
         if len(hit) != 1: log.append(f"各駅に止める列車が見つからない：{e}"); continue

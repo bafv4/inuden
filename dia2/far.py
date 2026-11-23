@@ -55,9 +55,11 @@ def main():
     class A: pass
     o = A(); o.pol = {}; o.window = ["4:00", "26:30"]; o.free = ["0:00", "0:00"]; o.extra_range = ["0:00", "0:00"]; o.extras = []
     o.move = 900; o.spacing = ["0:00", "0:00"]; o.spacing_w = 0; o.target = 0; o.kgap = {}; o.kinds = set(); o.spec = spec
-    rs = Rush(cfg, rt)
+    rs = Rush(cfg, rt); rs.relax = set(filter(None, os.environ.get("RELAX", "").split(","))); rs.soft_cum = os.environ.get("SOFT") == "1"     # 原因を探すとき：RELAX＝外す決まり、SOFT=1＝線の数を超えてよい（超えた駅を出す）
     ck0 = __import__("rules").Checker(cfg); bad0 = ck0.conflicts(tr)
     rs.skip_turn_at = {c[2] for c in bad0 if c[0] == "occ"} | {X1}     # すでに折返しで引っかかっている駅と、延ばした先の駅の折返しは運用の段で（ここでは数えない）
+    keep_end = {t.o if t.dir == "D" else t.d for t in new if id(t) in spec}       # 延ばす列車の軒屋側の終点：時刻を変えないので、その駅の折返しもここでは数えない（2026-11-23 軒屋の留置線が、ほかの列車の都合で1本あふれて解なしになった）
+    rs.skip_turn_at |= keep_end
     print("折返しを数えない駅：", sorted(rs.skip_turn_at))
     m, parts = rs.build(new, o)
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = a.time; s.parameters.num_workers = a.workers
@@ -65,6 +67,8 @@ def main():
     if st not in (cp_model.OPTIMAL, cp_model.FEASIBLE): print("解が見つからなかった：", nm_); sys.exit(1)
     V = m.vars; pv = {k: s.value(v) / rs.Q for k, v in parts.items()}
     print(f"{nm_}  評価 {sum(pv.values()):.1f} {pv}")
+    for key, ov in getattr(m, "overs", []):
+        if s.value(V[ov]): print("   線の数を超えた：", key, s.value(V[ov]))
     byid = {id(c.tr): c for c in rs.free}
     out = []
     for t in new:

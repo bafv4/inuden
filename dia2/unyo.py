@@ -86,6 +86,13 @@ def plan(cfg, rt, trains, log):
         if t.note == "増発" and t.d == "軒屋" and id(t) not in named0:     # 軒屋で折り返さない増発だけ入庫する（折り返した下りは、着いた駅＝元の始発駅に置く）
             ch = chain(cfg, rt, t.d, route[t.d], t.arr(t.d) + cfg.st(t.d)["min_turn"]); ch[0].src = t
             new.append((ch, "after", t.arr(t.d))); log.append(f"増発の入庫：{t.d}{fmt(t.arr(t.d))}着 → {'・'.join(k.d for k in ch)}")
+    # 1b. 設定 [[ops.out]] の列車：着いたら車庫へ（2026-11-23 快速を急行に置き換えて軒屋に遅く着く編成が、そのあとの折返しを1本ずつずらしたため）
+    for e in oc.get("out", []):
+        hit = [t for t in trains if t.kind == e["kind"] and t.o == e["o"] and t.d == e["at"] and abs(t.dep(t.o) - hms(e["dep"])) <= e.get("tol", 120)]
+        if len(hit) != 1: log.append(f"注意：着いたら車庫へ入れる列車が見つからない {e}"); continue
+        t = hit[0]; X = t.d
+        ch = chain(cfg, rt, X, route[X], t.arr(X) + cfg.st(X)["min_turn"]); ch[0].src = t
+        new.append((ch, "after", t.arr(X))); log.append(f"着いたら入庫：{t.kind} {t.o}{fmt(t.dep(t.o))}発の編成 {X}{fmt(t.arr(X))}着 → {'・'.join(k.d for k in ch)}")
     eve = hms(oc.get("evening", "21:00")); grp = Checker(cfg).turn_group
     # 2. 夜に置く数を決め、朝の送り込み・夜の入庫を足す。足したことで組み合わせが変わるので、足すものがなくなるまで繰り返す
     for rnd in range(6):
