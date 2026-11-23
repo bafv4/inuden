@@ -261,6 +261,7 @@ footer a { color: var(--power); }
       <label for="lp"><span>高音カット</span><input type="range" id="lp" min="0" max="100"><output id="lpV" for="lp"></output></label>
       <label for="hp"><span>低音カット</span><input type="range" id="hp" min="0" max="100"><output id="hpV" for="hp"></output></label>
       <label for="rev"><span>響き</span><input type="range" id="rev" min="0" max="50"><output id="revV" for="rev"></output></label>
+      <label for="iv"><span>インバータ音</span><input type="range" id="iv" min="0" max="200" value="100"><output id="ivV" for="iv"></output></label>
       <label for="nz"><span>歯車音</span><input type="range" id="nz" min="0" max="100"><output id="nzV" for="nz"></output></label>
       <label for="rl"><span>転動音</span><input type="range" id="rl" min="0" max="100"><output id="rlV" for="rl"></output></label>
     </div>
@@ -421,6 +422,12 @@ footer a { color: var(--power); }
   $('rl').addEventListener('input', function (e) { tone.roll = +e.target.value; applyTone(); });
 
   /* ---------- 線路の音（音色の切替とは独立） ---------- */
+  /* ---------- インバータ音の大きさ（音色の切替とは独立。100% が系列ごとの大きさで、全閉形の系列はそのうえで小さめ） ---------- */
+  var invLv = 100;
+  function applyInv() { $('ivV').textContent = invLv + ' %'; if (send) send({ t: 'inv', v: invLv / 100 }); }
+  $('iv').addEventListener('input', function (e) { invLv = +e.target.value; applyInv(); });
+  applyInv();
+
   var jointLv = 50, jointLen = 0;
   function applyTrack() {
     $('jtV').textContent = jointLv + ' %';
@@ -495,6 +502,7 @@ footer a { color: var(--power); }
       send({ t: 'tone', v: toneMsg() });
       send({ t: 'noise', v: tone.noise / 100 });
       send({ t: 'roll', v: tone.roll / 100 });
+      send({ t: 'inv', v: invLv / 100 });
       send({ t: 'joint', v: jointLv / 100 });
       send({ t: 'jointLen', v: jointLen });
       send({ t: 'notch', v: notch });
@@ -515,6 +523,7 @@ footer a { color: var(--power); }
         else if (m.t === 'preset') eng.setPreset(m.v);
         else if (m.t === 'noise') eng.noise = m.v;
         else if (m.t === 'roll') eng.roll = m.v;
+        else if (m.t === 'inv') eng.invUser = m.v;
         else if (m.t === 'joint') eng.joint = m.v;
         else if (m.t === 'jointLen') eng.jointLen = m.v;
         else if (m.t === 'point') eng.point();
@@ -525,7 +534,7 @@ footer a { color: var(--power); }
     if (!ctx.audioWorklet) { fallback(); return; }
     var code = 'var vvvfFactory=' + vvvfFactory.toString() + ';var Engine=vvvfFactory().Engine;' +
       'class P extends AudioWorkletProcessor{constructor(){super();var e=this.e=new Engine(sampleRate);this.c=0;' +
-      'this.port.onmessage=function(ev){var m=ev.data;if(m.t==="notch")e.setNotch(m.v);else if(m.t==="preset")e.setPreset(m.v);else if(m.t==="noise")e.noise=m.v;else if(m.t==="roll")e.roll=m.v;else if(m.t==="joint")e.joint=m.v;else if(m.t==="jointLen")e.jointLen=m.v;else if(m.t==="point")e.point();else if(m.t==="tone")e.setTone(m.v);};}' +
+      'this.port.onmessage=function(ev){var m=ev.data;if(m.t==="notch")e.setNotch(m.v);else if(m.t==="preset")e.setPreset(m.v);else if(m.t==="inv")e.invUser=m.v;else if(m.t==="noise")e.noise=m.v;else if(m.t==="roll")e.roll=m.v;else if(m.t==="joint")e.joint=m.v;else if(m.t==="jointLen")e.jointLen=m.v;else if(m.t==="point")e.point();else if(m.t==="tone")e.setTone(m.v);};}' +
       'process(i,o){var out=o[0];this.e.process(out[0],out[1]||out[0]);if(++this.c>=8){this.c=0;var s=this.e.state();this.k=(this.k||0)+1;if(this.k>=3){this.k=0;s.scope=this.e.scope();}this.port.postMessage(s);}return true;}}' +
       'registerProcessor("vvvf",P);';
     var url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
