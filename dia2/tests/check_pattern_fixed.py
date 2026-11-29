@@ -14,6 +14,7 @@ from config import Config
 from runtime import Runtime
 from pattern import Pattern, Cls, U
 from ortools.sat.python import cp_model
+from legacy_names import n            # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
 
 SVC = {"線内": 3, "奥雲線": 4}
 MISMATCH = []
@@ -22,13 +23,13 @@ def classes(pt, tr):
     for t in tr:
         if not (T(10, 0) <= t.dep(t.o) < T(11, 0)): continue
         note = f"接続{SVC[t.note]}" if t.note in SVC else ""
-        c = Cls(pt.cfg, pt.rt, t.dir, t.kind, t.o, t.d, len(C), note); c.svc = SVC.get(t.note, 0)
+        c = Cls(pt.cfg, pt.rt, t.dir, t.kind, n(t.o), n(t.d), len(C), note); c.svc = SVC.get(t.note, 0)
         h0 = t.hold.get(t.o, 0); d0 = (t.dep0 + h0) % 3600
         assert d0 % U == 0 and all(v % U == 0 for v in t.hold.values()), (t.kind, t.o, d0)
-        c.fix = (int(d0 // U), {x: int(v // U) for x, v in t.hold.items() if v and x != t.o})
+        c.fix = (int(d0 // U), {n(x): int(v // U) for x, v in t.hold.items() if v and x != t.o})
         # 時刻の照合：runtime で組み直した時刻（＋停車延長）と pickle の時刻
-        base = t.dep(t.o) - c.cd[t.o]
-        bad = [x for x in t.route if abs(c.ca[x] + base + sum(v for y, v in t.hold.items() if y != t.o and c.idx[y] < c.idx[x]) - t.arr(x)) > 0.5]
+        base = t.dep(t.o) - c.cd[n(t.o)]
+        bad = [x for x in t.route if abs(c.ca[n(x)] + base + sum(v for y, v in t.hold.items() if y != t.o and c.idx[n(y)] < c.idx[n(x)]) - t.arr(x)) > 0.5]
         if bad: MISMATCH.append((t.kind, t.o, t.d, len(bad)))
         C.append(c)
     return C

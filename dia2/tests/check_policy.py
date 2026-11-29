@@ -12,11 +12,12 @@ from morning_run import *
 from config import Config
 from rules import Checker
 from train import Train
+from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
 cfg = Config.load(os.path.join(D2, "inuden.toml")); ck = Checker(cfg)
 for fn in files:
     tr = pickle.load(open(fn, "rb"))[0]
     for t in tr: t.compute()
-    nt = [Train(t.kind, t.route, {x: tuple(v) for x, v in t.times.items()}, t.dir, holds={x: v for x, v in t.hold.items() if x != t.o}, shift=t.dep0 - getattr(t, "anchor", t.dep0) + t.hold.get(t.o, 0)) for t in tr]
+    nt = [Train(t.kind, nw(t.route), {n(x): tuple(v) for x, v in t.times.items()}, t.dir, holds={n(x): v for x, v in t.hold.items() if x != t.o}, shift=t.dep0 - getattr(t, "anchor", t.dep0) + t.hold.get(t.o, 0)) for t in tr]
     W = [t for t in nt if T(9, 30) <= t.dep(t.o) <= T(13, 0)]
     tc = [c for c in ck.terminal_conflicts(W) if T(10, 0) <= c[1] < T(12, 30)]
     pv = [v for v in ck.policy_violations(W) if T(10, 0) <= v[1].dep(v[1].o) < T(11, 0)]

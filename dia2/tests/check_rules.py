@@ -17,6 +17,7 @@ from morning import link_nl
 from config import Config
 from rules import Checker
 from train import Train
+from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
 
 cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW; cfg.rules["named_links"] = "fifo"; cfg.st("秋田台")["turn"].pop("cross_siding", None); cfg.st("新犬村")["turn"] = dict(cfg.raw["station_default"]["turn"]); cfg.st("学院前")["turn"].pop("stay_notes", None)   # これまでの判定と同じ組み合わせ方・渡りの見方
 cfg.st("新狛野")["sidings"] = 12; cfg.st("犬塚")["sidings"] = 3     # これまでのダイヤの設備（狛野車庫が新狛野にあった。2026-11-23 本人が車庫を犬塚へ移したので、照合だけ前の設備に戻す）
@@ -33,7 +34,7 @@ def old_conf(tr, stored):
 def convert(tr):
     m = {}
     for t in tr:
-        m[id(t)] = Train(t.kind, t.route, {x: tuple(v) for x, v in t.times.items()}, t.dir, no=getattr(t, "no", None), nolink=getattr(t, "nolink", False))
+        m[id(t)] = Train(t.kind, nw(t.route), {n(x): tuple(v) for x, v in t.times.items()}, t.dir, no=getattr(t, "no", None), nolink=getattr(t, "nolink", False))
     for t in tr:
         s = getattr(t, "src", None)
         if s is not None: m[id(t)].src = m[id(s)]
@@ -42,10 +43,10 @@ def convert(tr):
 def norm_old(cs, idx):
     out = []
     for c in cs:
-        if c[0] == "seg": out.append(("seg", round(c[1], 1), (c[4], c[5]), tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
-        elif c[0] == "occ": out.append(("occ", round(c[1], 1), c[4], tuple(sorted(idx[id(t)] for t in c[3]))))
-        elif c[0] == "single": out.append(("single", round(c[1], 1), tuple(c[4]), tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
-        elif c[0] == "cross": out.append(("cross", round(c[1], 1), c[4], tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
+        if c[0] == "seg": out.append(("seg", round(c[1], 1), (n(c[4]), n(c[5])), tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
+        elif c[0] == "occ": out.append(("occ", round(c[1], 1), n(c[4]), tuple(sorted(idx[id(t)] for t in c[3]))))
+        elif c[0] == "single": out.append(("single", round(c[1], 1), tuple(nw(c[4])), tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
+        elif c[0] == "cross": out.append(("cross", round(c[1], 1), n(c[4]), tuple(sorted({idx[id(c[2])], idx[id(c[3])]}))))
     return sorted(out)
 
 def norm_new(cs, idx):
@@ -53,7 +54,7 @@ def norm_new(cs, idx):
 
 def compare(name, tr, stored=None):
     a = old_conf(tr, stored); nt = convert(tr)
-    b = ck.conflicts(nt, stored)
+    b = ck.conflicts(nt, nw(stored))
     ia = {id(t): i for i, t in enumerate(tr)}; ib = {id(t): i for i, t in enumerate(nt)}
     A = norm_old(a, ia); B = norm_new(b, ib)
     ok = A == B
