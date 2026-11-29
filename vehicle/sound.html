@@ -176,7 +176,7 @@ footer a { color: var(--power); }
 <main>
   <header>
     <h1>犬電 走行音</h1>
-    <p class="lead">犬電の3000系〜6000系の制御装置の音を、マスコンを動かして聞くためのページです。録音は使わず、三相PWMの波形をその場で計算して磁励音にしています（<a href="vvvf_study.html" style="color:var(--power)">仕組み</a>・<a href="spec.html" style="color:var(--power)">車両仕様</a>）。</p>
+    <p class="lead">犬電の3000系〜5000系の制御装置の音を、マスコンを動かして聞くためのページです。録音は使わず、三相PWMの波形をその場で計算して磁励音にしています（<a href="vvvf_study.html" style="color:var(--power)">仕組み</a>・<a href="spec.html" style="color:var(--power)">車両仕様</a>）。</p>
   </header>
 
   <div class="cols">
@@ -321,7 +321,7 @@ footer a { color: var(--power); }
   </div>
 
   <footer>
-    <p>音の割り振りは2026-11-23に決めたもの（3000系 前期 日立GTO・後期 日立3レベルIGBT、4000系 日立2レベルIGBT（東急5050系の形）、5000系 日立2レベルIGBT、6000系 日立ハイブリッドSiC）です。実在車両の装置そのものではなく、その型に近い音です。</p>
+    <p>音の割り振りは2026-11-23に決めたもの（3000系 前期 日立GTO・後期 日立3レベルIGBT、4000系 日立2レベルIGBT（東急5050系の形）、5000系 1次車 日立2レベルIGBT、2次車 日立ハイブリッドSiC、3次車 日立フルSiC）です（2026-11-29 に6000系をなくし、5000系 2次車・3次車にした）。実在車両の装置そのものではなく、その型に近い音です。</p>
     <p>性能は犬電の値（起動加速度3.3km/h/s、定出力60km/hから、特性域100km/hから、最高120km/h、常用最大減速度4.0km/h/s、非常4.5km/h/s）です。マスコンは P1〜P3・N・B1〜B6・非常で、走行抵抗はダイヤ（dia2）と同じ式です。</p>
     <p>モードの境目は、元にした車種の値を犬電の性能（電圧が最大になる周波数75Hz）に合わせて置き直した推定値です。5000系のランダム変調の幅（±5%）は案です。レールの継ぎ目は、いったんなしにしています。</p>
     <p>音を作る部分は「VVVFシンセ」のものをそのまま使っています（vehicle/vvvf_engine.js）。iPhoneで音が出ないときは、消音モードを解除してください。</p>
@@ -355,7 +355,7 @@ footer a { color: var(--power); }
   /* ---------- 車種 ---------- */
   var presetSel = $('presetSel');
   var GROUPS = [
-    ['犬電', ['inu3000a', 'inu3000b', 'inu4000', 'inu5000', 'inu6000', 'inu6000b']]
+    ['犬電', ['inu3000a', 'inu3000b', 'inu4000', 'inu5000', 'inu5000n2', 'inu5000n3']]
   ];
   GROUPS.forEach(function (g) {
     var og = document.createElement('optgroup'); og.label = g[0];

@@ -10,7 +10,7 @@ import os, html, xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(HERE, "source")
 TABS = [("shubetsu", "車種別仕様"), ("hensei", "編成表"), ("sunpo", "車両基本寸法"), ("untendai", "運転台・保安装置")]
 IMG = {"3000系 外観（行先表示LED化済みの編成）": "img/3000.jpg", "4000系 外観": "img/4000.jpg", "5000系 外観": "img/5000.jpg",
-       "犬塗装車 4種": "img/5000_inugara.jpg", "6000系 外観": "img/6000.jpg"}
+       "犬塗装車 4種": "img/5000_inugara.jpg"}
 TABREF = {"file/4c831ad5-d32c": "sunpo", "file/45ae52cf-fe31": "untendai", "file/46fd0c75-aff9": "shubetsu", "file/fecfaeac-3c35": "hensei"}
 E = html.escape
 
@@ -37,7 +37,7 @@ def svg_formation():
     out.append('<text x="24" y="84" font-size="14" font-weight="600" class="ink">3000系・4000系</text>')
     out.append(row(yA4, "4両編成", [(False, "先頭付随車", "N0nn", "SIV・CP"), (True, "電動車", "N1nn", "VVVF・PT（2基）"), (True, "電動車", "N2nn", "VVVF"), (False, "先頭付随車", "N3nn", "SIV・CP")]))
     out.append(row(yA2, "2両編成", [(False, "先頭付随車", "N0nn", "SIV・CP"), (True, "先頭電動車", "N4nn", "VVVF・PT（2基）")]))
-    out.append('<text x="24" y="332" font-size="14" font-weight="600" class="ink">5000系・6000系（0.5M方式）</text>')
+    out.append('<text x="24" y="332" font-size="14" font-weight="600" class="ink">5000系（0.5M方式）</text>')
     out.append(row(yB4, "4両編成", [(True, "先頭車", "N0nn", "VVVF・SIV・CP"), (True, "中間車", "N1nn", "VVVF・PT"), (True, "中間車", "N2nn", "VVVF・SIV・CP"), (True, "先頭車", "N3nn", "VVVF・PT")]))
     out.append(row(yB2, "2両編成", [(True, "先頭車", "N0nn", "VVVF・SIV・CP"), (True, "先頭車", "N3nn", "VVVF・PT（2基）")]))
     out.append("</svg>")
@@ -256,7 +256,7 @@ svg .wheel{fill:none;stroke:var(--sub);stroke-width:1.25}
 <div class="wrap">
 <header class="top">
 <h1>犬電 車両仕様</h1>
-<p>3000系・4000系・5000系・6000系の仕様・編成・寸法・運転台。Claude Docs「<a href="https://claude.ai/artifact/YHkmDQBXrtmcSDu3W2ZfgA">犬村電鉄 車種別仕様</a>」（2026-11-23 時点）を、このフォルダに写したものです。直すときは Docs を直してから <code>python vehicle/build_spec.py</code> で書き出し直します。</p>
+<p>3000系・4000系・5000系の仕様・編成・寸法・運転台。Claude Docs「<a href="https://claude.ai/artifact/YHkmDQBXrtmcSDu3W2ZfgA">犬村電鉄 車種別仕様</a>」（2026-11-29 時点）を、このフォルダに写したものです。直すときは Docs を直してから <code>python vehicle/build_spec.py</code> で書き出し直します。</p>
 </header>
 <nav aria-label="目次"><ul>__NAV__</ul></nav>
 <main>__BODY__</main>
