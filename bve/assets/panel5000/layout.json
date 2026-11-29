@@ -1,0 +1,249 @@
+{
+ "S": 2,
+ "items": [
+  {
+   "t": "lamp",
+   "subject": "true",
+   "img": "cover.png",
+   "x": 406,
+   "y": 808,
+   "layer": 3
+  },
+  {
+   "t": "needle",
+   "subject": "kmph",
+   "img": "spd_needle.png",
+   "x": 797.8499999999999,
+   "y": 1169.975,
+   "ox": 8,
+   "oy": 106,
+   "radius": 106,
+   "a0": -135,
+   "a1": 135,
+   "min": 0,
+   "max": 140,
+   "layer": 4
+  },
+  {
+   "t": "lamp",
+   "subject": "true",
+   "img": "spd_hub.png",
+   "x": 733.8499999999999,
+   "y": 1105.975,
+   "layer": 5
+  },
+  {
+   "t": "number",
+   "subject": "kmph",
+   "img": "spd_num.png",
+   "x": 733.8499999999999,
+   "y": 1142.945,
+   "interval": 48,
+   "layer": 6
+  },
+  {
+   "t": "lamp",
+   "subject": "true",
+   "img": "p_zero.png",
+   "x": 450.84588413238527,
+   "y": 1252.1499999999999,
+   "layer": 6
+  },
+  {
+   "t": "number",
+   "subject": "mrd2",
+   "img": "p_digit.png",
+   "x": 461.17424869537354,
+   "y": 1252.1499999999999,
+   "interval": 16,
+   "layer": 7
+  },
+  {
+   "t": "number",
+   "subject": "mrd1",
+   "img": "p_digit.png",
+   "x": 468.42749347686765,
+   "y": 1252.1499999999999,
+   "interval": 16,
+   "layer": 7
+  },
+  {
+   "t": "lamp",
+   "subject": "true",
+   "img": "p_zero.png",
+   "x": 508.79588413238525,
+   "y": 1252.1499999999999,
+   "layer": 6
+  },
+  {
+   "t": "number",
+   "subject": "bcd2",
+   "img": "p_digit.png",
+   "x": 519.1242486953735,
+   "y": 1252.1499999999999,
+   "interval": 16,
+   "layer": 7
+  },
+  {
+   "t": "number",
+   "subject": "bcd1",
+   "img": "p_digit.png",
+   "x": 526.3774934768677,
+   "y": 1252.1499999999999,
+   "interval": 16,
+   "layer": 7
+  },
+  {
+   "t": "number",
+   "subject": "brake",
+   "img": "hd_brake.png",
+   "x": 976.3999999999999,
+   "y": 1056.3999999999999,
+   "interval": 211,
+   "layer": 6
+  },
+  {
+   "t": "number",
+   "subject": "power",
+   "img": "hd_power.png",
+   "x": 976.3999999999999,
+   "y": 1056.3999999999999,
+   "interval": 211,
+   "layer": 7
+  },
+  {
+   "t": "lamp",
+   "subject": "door",
+   "img": "door_on.png",
+   "x": 1084,
+   "y": 1194,
+   "layer": 2
+  },
+  {
+   "t": "needle",
+   "subject": "hour",
+   "img": "clk_h.png",
+   "x": 1130,
+   "y": 1132,
+   "ox": 4,
+   "oy": 22,
+   "radius": 22,
+   "a0": 0,
+   "a1": 360,
+   "min": 0,
+   "max": 12,
+   "layer": 3,
+   "nostop": true
+  },
+  {
+   "t": "needle",
+   "subject": "min",
+   "img": "clk_m.png",
+   "x": 1130,
+   "y": 1132,
+   "ox": 4,
+   "oy": 30,
+   "radius": 30,
+   "a0": 0,
+   "a1": 360,
+   "min": 0,
+   "max": 60,
+   "layer": 3,
+   "nostop": true
+  },
+  {
+   "t": "needle",
+   "subject": "sec",
+   "img": "clk_s.png",
+   "x": 1130,
+   "y": 1132,
+   "ox": 4,
+   "oy": 32,
+   "radius": 32,
+   "a0": 0,
+   "a1": 360,
+   "min": 0,
+   "max": 60,
+   "layer": 3,
+   "nostop": true
+  },
+  {
+   "t": "number",
+   "subject": "brake",
+   "img": "mc_brake.png",
+   "x": 424,
+   "y": 1384,
+   "interval": 348,
+   "layer": 2
+  },
+  {
+   "t": "number",
+   "subject": "power",
+   "img": "mc_power.png",
+   "x": 424,
+   "y": 1384,
+   "interval": 348,
+   "layer": 3
+  }
+ ],
+ "base": {
+  "w": 4096,
+  "h": 2048,
+  "right": 3200,
+  "bottom": 2048
+ },
+ "bars": [
+  {
+   "subject": "mr",
+   "x0": 448.25,
+   "y0": 1071.6499999999999,
+   "x1": 478.65,
+   "y1": 1248.35,
+   "dir": "up",
+   "min": 0,
+   "max": 1000,
+   "color": "#1E2022",
+   "layer": 2
+  },
+  {
+   "subject": "bc",
+   "x0": 506.2,
+   "y0": 1071.6499999999999,
+   "x1": 536.6,
+   "y1": 1248.35,
+   "dir": "up",
+   "min": 0,
+   "max": 1000,
+   "color": "#1E2022",
+   "layer": 2
+  },
+  {
+   "subject": "am",
+   "x0": 586,
+   "y0": 1071.6499999999999,
+   "x1": 616.4,
+   "y1": 1159.9999999999998,
+   "dir": "up",
+   "min": 0,
+   "max": 300,
+   "color": "#1E2022",
+   "layer": 2
+  },
+  {
+   "subject": "am",
+   "x0": 586,
+   "y0": 1159.9999999999998,
+   "x1": 616.4,
+   "y1": 1248.35,
+   "dir": "down",
+   "min": -300,
+   "max": 0,
+   "color": "#1E2022",
+   "layer": 2
+  }
+ ],
+ "origin": [
+  1392,
+  428
+ ]
+}

@@ -1,3 +1,6 @@
 # Python のキャッシュ
 __pycache__/
 *.pyc
+
+# BVE の書き出し（python bve/make_bve.py の生成物。約25MB）
+bve/out/
