@@ -83,6 +83,10 @@ nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px 8px
         <div style="height: 14px; border-radius: 7px; background: #5F6367; color: #FFFFFF; font-size: 9px; font-weight: 700; display: flex; align-items: center; justify-content: flex-end; padding-right: 8px">はいいろ/Gray</div>
       </div>
     </div>
+    <div style="display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid #B89A82">
+      <div style="display: flex; align-items: baseline; gap: 8px"><span style="font-size: 16px; font-weight: 700; letter-spacing: 0.2em; line-height: 1">乗り換え</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">Transfer</span></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 8px 18px"><div style="display: flex; align-items: center; gap: 6px"><span style="flex-shrink: 0; width: 42px; height: 20px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid #35383B; background: #FFFFFF; color: #35383B; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; justify-content: center">JR</span><span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">JR在来線・新幹線</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">JR Lines / Shinkansen</span></div><div style="display: flex; align-items: center; gap: 6px"><span style="flex-shrink: 0; width: 42px; height: 20px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid #F39700; background: #F39700; color: #35383B; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; justify-content: center">南北線</span><span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">地下鉄南北線</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">Nanboku Line</span></div><div style="display: flex; align-items: center; gap: 6px"><span style="flex-shrink: 0; width: 42px; height: 20px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid #00A3D9; background: #00A3D9; color: #FFFFFF; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; justify-content: center">海岸線</span><span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">地下鉄海岸線</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">Kaigan Line</span></div><div style="display: flex; align-items: center; gap: 6px"><span style="flex-shrink: 0; width: 42px; height: 20px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid #3FA34D; background: #3FA34D; color: #FFFFFF; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; justify-content: center">中央線</span><span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">地下鉄中央線</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">Chuo Line</span></div><div style="display: flex; align-items: center; gap: 6px"><span style="flex-shrink: 0; width: 46px; height: 20px; box-sizing: border-box; border-radius: 4px; border: 1.5px solid #4F7FB3; background: #DCEBF8; color: #2F5A8A; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; line-height: 1; display: flex; align-items: center; justify-content: center">あおぼし</span><span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">あおぼし線（空港連絡新交通）</span><span style="font-size: 10px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">Aoboshi Line</span></div></div>
+    </div>
   </div>
 
   <div style="position: absolute; left: -40px; top: 0; width: 2200px; height: 900px">
@@ -123,18 +127,16 @@ nav{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px 8px
     </div>
   </sc-for>
 
-  <div style="position: absolute; left: 1695px; top: 584px; width: 2px; height: 16px; background: #35383B"></div>
-  <div style="position: absolute; left: 1616px; top: 608px; width: 160px; display: flex; flex-direction: column; align-items: center; gap: 4px">
-    <span style="font-size: 14px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">JR在来線・新幹線</span>
-    <span style="font-size: 8.5px; font-weight: 700; letter-spacing: 0.04em; line-height: 1">JR Lines / Shinkansen</span>
-  </div>
+  <sc-for list="{{chips}}" as="c" hint-placeholder-count="6">
+    <div style="{{c.style}}">{{c.text}}</div>
+  </sc-for>
 
   <div style="position: absolute; left: 90px; top: 608px; width: 160px; height: 56px; border-radius: 11px; background: #8F6420; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px">
     <span style="font-size: 22px; font-weight: 700; letter-spacing: 0.3em; margin-right: -0.3em; color: #F5F1E9; line-height: 1">奥雲線</span>
     <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: #F5F1E9; line-height: 1">Ogumo Line</span>
   </div>
 
-  <div style="position: absolute; left: 1878px; top: 608px; width: 176px; height: 56px; border-radius: 11px; background: #2B3A67; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px">
+  <div style="position: absolute; left: 1878px; top: 630px; width: 176px; height: 56px; border-radius: 11px; background: #2B3A67; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px">
     <span style="font-size: 22px; font-weight: 700; letter-spacing: 0.12em; margin-right: -0.12em; color: #F5F1E9; line-height: 1">犬村本線</span>
     <span style="font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: #F5F1E9; line-height: 1">Inumura Main Line</span>
   </div>
@@ -222,7 +224,23 @@ class Component extends DCLogic {
       label(884, 112, ROW.hExp, '急行', 'Express', '#246BA3', 'flex-end'),
       label(884, 112, ROW.hLoc, '各停', 'Local', '#5F6367', 'flex-end')
     ];
-    return { cols: cols, marks: marks, labels: labels };
+    // 乗り換え（2026-11-29 本人「路線図の乗り換え案内に地下鉄線とあおぼし線を足して」）。駅の下に線の印を縦に並べる
+    var LINES = {
+      jr: ['JR', '#FFFFFF', '#35383B', '#35383B', 42],
+      nanboku: ['南北線', '#F39700', '#35383B', '#F39700', 42],
+      kaigan: ['海岸線', '#00A3D9', '#FFFFFF', '#00A3D9', 42],
+      chuo: ['中央線', '#3FA34D', '#FFFFFF', '#3FA34D', 42],
+      aoboshi: ['あおぼし', '#DCEBF8', '#2F5A8A', '#4F7FB3', 46]
+    };
+    var transfer = { '軒屋': ['kaigan'], '栄': ['nanboku', 'aoboshi'], '境橋': ['chuo'], '新犬村': ['jr', 'chuo'] };
+    var chips = [];
+    main.forEach(function (s, i) {
+      (transfer[s[0]] || []).forEach(function (k, n) {
+        var L = LINES[k], x = mx(i), w = L[4];
+        chips.push({ text: L[0], style: 'position:absolute;left:' + (x - w / 2) + 'px;top:' + (ROW.loc + 24 + 26 * n) + 'px;width:' + w + 'px;height:20px;box-sizing:border-box;border-radius:4px;border:1.5px solid ' + L[3] + ';background:' + L[1] + ';color:' + L[2] + ';font-size:10px;font-weight:700;letter-spacing:0.02em;line-height:1;display:flex;align-items:center;justify-content:center;white-space:nowrap' });
+      });
+    });
+    return { cols: cols, marks: marks, labels: labels, chips: chips };
   }
 }
 (function(){
