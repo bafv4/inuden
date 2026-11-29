@@ -15,6 +15,9 @@ SCALE = 1.5          # 駅の窓の中の 1単位（m）
 LAT_IN = 0.1         # 中心から20単位まで（m/単位）
 LAT_OUT = 0.2        # その外（m/単位）
 STEP = 0.01          # 長い線を区切る長さ（km）
+CONV = {}            # 学院前の下り方で、本線の外側2線が内側へ戻る所（本線のキロ程）。make_senkei.py の detail が、蓮木線が上り本線を
+                     # くぐり終わる所の先へずらす（2026-11-29 本人「蓮木線の線形は引き直して」。配線図では蓮木線が斜めに出てすぐ本線が
+                     # 戻るが、平面の線では蓮木線は本線の上下線のあいだを地上まで下りてからくぐるので、本線はそこまで外側を通る）
 FRAME = {"本線": 530.0, "蓮木線": 130.0}
 # 車庫は配線図では場所の都合で駅の横に折りたたんで描かれているので、駅の窓の計算から外し、別に置く。
 # box＝配線図の中の範囲 (x0, x1, y0, y1)、anchor＝車庫の頭（図形のいちばん上）を置く配線図の y（None なら図形のまま）。
@@ -137,6 +140,14 @@ def build(path, km_main, km_hasu, hasu_root="学院前"):
             continue                                   # まっすぐ続くだけの線は窓を広げない
         feats[fr] += [p[1] for p in P]
     fm, _ = mapper(main_st, feats["本線"], [y for x, y in gaps if x > 300])
+    # 学院前の下り方で本線の外側2線が内側へ戻る所（蓮木線を切った所より先で、x が外から中へ戻る線分）
+    CONV.clear()
+    if y_join is not None:
+        for c, k, P in els:
+            if c != "main" or frame_of(c, P) != "本線": continue
+            for (xa, ya), (xb, yb) in zip(P, P[1:]):
+                if ya > y_join and abs(xa - FRAME["本線"]) > 30 and abs(xb - FRAME["本線"]) <= 20 and ya < y_join + 400:
+                    CONV.update(ks=fm(y_join), ka=fm(ya), kb=fm(yb))
     fh, _ = mapper(hasu_st, [y for y in feats["蓮木線"] if y >= y_h0 - 20], [y for x, y in gaps if x < 300])
     F = {"本線": fm, "蓮木線": fh}
 

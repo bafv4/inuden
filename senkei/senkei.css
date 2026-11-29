@@ -5,19 +5,24 @@
   --ground: #e3dccd; --ground-line: #b9ad97; --rail: #35383b; --zone: rgba(184, 154, 130, .16);
   --ok: #3d7a4f; --ng: #b23b30; --hit: #fbe9e2;
   --v-base: #9b9790; --v-plan: #be493b; --v-lim: #35383b;
+  --m-land: #f3f1ec; --m-plateau: #e6efda; --m-mtn1: #dbead2; --m-mtn2: #c8e0bb; --m-mtn3: #b3d4a4; --m-town: #ebeae7; --m-core: #e1dfdb;
+  --m-sea: #aadaff; --m-river: #aadaff; --m-river-line: #86bff0; --m-ink: #5f6368; --m-halo: #ffffff; --m-jr: #4a4d52; --m-bnd: #9aa0a6; --m-yard: #e2dfd9; --m-shin: #3d7be0;
   --f-sans: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
   --f-num: "JetBrains Mono", ui-monospace, Consolas, monospace;
-}
+  --m-fill: #e7e4de;
+  --m-port: #d9d6d0;
+  --m-island: #f3f1ec;
+  --m-label-water: #3f78c0;}
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #1d1f22; --panel: #25282c; --fg: #e8e4dc; --mute: #a29d94; --line: #3a3d42; --grid: #33363b;
   --c-main: #8fa2dd; --c-hasu: #5fb3a8; --c-okumo: #d4a55a;
   --ground: #3a362f; --ground-line: #6b6252; --rail: #e8e4dc; --zone: rgba(184, 154, 130, .14);
-  --ok: #7cc08f; --ng: #f08a7e; --hit: #3b2723; --v-base: #77736c; --v-plan: #f08a7e; --v-lim: #e8e4dc; color-scheme: dark; } }
+  --ok: #7cc08f; --ng: #f08a7e; --hit: #3b2723; --v-base: #77736c; --v-plan: #f08a7e; --v-lim: #e8e4dc; --m-land: #23281f; --m-plateau: #2b2c22; --m-mtn1: #33321f; --m-mtn2: #3d3a25; --m-mtn3: #48432b; --m-town: #2c2b28; --m-core: #34322e; --m-sea: #172833; --m-river: #1f3b4e; --m-river-line: #4f86ab; --m-ink: #b8c2ae; --m-halo: #1d1f22; --m-jr: #c9ccd0; --m-bnd: #b48fba; --m-yard: #3a3834; --m-shin: #6fa8e6; color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #1d1f22; --panel: #25282c; --fg: #e8e4dc; --mute: #a29d94; --line: #3a3d42; --grid: #33363b;
   --c-main: #8fa2dd; --c-hasu: #5fb3a8; --c-okumo: #d4a55a;
   --ground: #3a362f; --ground-line: #6b6252; --rail: #e8e4dc; --zone: rgba(184, 154, 130, .14);
-  --ok: #7cc08f; --ng: #f08a7e; --hit: #3b2723; --v-base: #77736c; --v-plan: #f08a7e; --v-lim: #e8e4dc; color-scheme: dark; }
+  --ok: #7cc08f; --ng: #f08a7e; --hit: #3b2723; --v-base: #77736c; --v-plan: #f08a7e; --v-lim: #e8e4dc; --m-land: #23281f; --m-plateau: #2b2c22; --m-mtn1: #33321f; --m-mtn2: #3d3a25; --m-mtn3: #48432b; --m-town: #2c2b28; --m-core: #34322e; --m-sea: #172833; --m-river: #1f3b4e; --m-river-line: #4f86ab; --m-ink: #b8c2ae; --m-halo: #1d1f22; --m-jr: #c9ccd0; --m-bnd: #b48fba; --m-yard: #3a3834; --m-shin: #6fa8e6; color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.75 var(--f-sans); }
 main > * { min-width: 0; }
@@ -98,3 +103,105 @@ svg .detail .t-stop { stroke: var(--ng); stroke-width: 2.4; stroke-linecap: butt
 svg .detail .t-plat { fill: var(--accent); fill-opacity: .55; stroke: var(--accent); stroke-width: .8; }
 svg .detail .t-shed { fill: var(--mute); fill-opacity: .35; }
 svg .xing { fill: var(--c-main); }
+svg.plan { background: var(--m-land); }
+svg .m-plateau { fill: var(--m-plateau); }
+svg .m-mtn1 { fill: var(--m-mtn1); } svg .m-mtn2 { fill: var(--m-mtn2); } svg .m-mtn3 { fill: var(--m-mtn3); }
+svg .m-town { fill: var(--m-town); } svg .m-core { fill: var(--m-core); }
+svg .m-sea { fill: var(--m-sea); }
+svg .m-coast { fill: none; stroke: var(--m-river-line); stroke-width: 1; }
+svg .m-river { fill: none; stroke: var(--m-river); stroke-linecap: round; stroke-linejoin: round; }
+svg .m-river-line { fill: none; stroke: var(--m-river-line); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+svg.plan .grid { stroke: var(--m-ink); stroke-opacity: .12; }
+svg .ml { fill: var(--m-ink); paint-order: stroke; stroke: var(--m-halo); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
+svg .ml-city { font-size: 15px; font-weight: 700; letter-spacing: .3em; }
+svg .ml-county { font-size: 14px; font-weight: 500; letter-spacing: .4em; fill-opacity: .8; }
+svg .ml-town { font-size: 12px; font-weight: 700; letter-spacing: .2em; }
+svg .ml-ward { font-size: 11px; letter-spacing: .2em; }
+svg .ml-spot { font-size: 10px; }
+svg .ml-river { font-size: 11px; fill: var(--m-river-line); font-style: italic; }
+svg .ml-sea { font-size: 13px; fill: var(--m-river-line); letter-spacing: .4em; writing-mode: vertical-rl; }
+svg .ml-mtn { font-size: 13px; letter-spacing: .4em; fill-opacity: .75; }
+svg .lb { paint-order: stroke; stroke: var(--m-halo); stroke-width: 3px; stroke-linejoin: round; }
+svg .m-bnd-city { fill: none; stroke: var(--m-bnd); stroke-width: 1.3; stroke-dasharray: 9 3 2 3; stroke-linejoin: round; opacity: .85; }
+svg .m-bnd-ward { fill: none; stroke: var(--m-bnd); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
+svg .m-yard { fill: var(--m-yard); stroke: var(--m-jr); stroke-width: .6; }
+svg .m-jr { fill: none; stroke: var(--m-jr); stroke-width: 3.2; stroke-linejoin: round; }
+svg .m-jr-dash { fill: none; stroke: var(--m-halo); stroke-width: 1.6; stroke-dasharray: 7 7; stroke-linejoin: round; }
+svg .m-shinkansen { fill: none; stroke: var(--m-shin); stroke-width: 4.2; stroke-linejoin: round; }
+svg .m-shinkansen-dash { fill: none; stroke: var(--m-halo); stroke-width: 2.2; stroke-dasharray: 14 6; stroke-linejoin: round; }
+svg .ml-jr { font-size: 11px; font-weight: 500; }
+.mapbox.full { width: calc(100vw - 2 * max(16px, env(safe-area-inset-left, 0px))); margin-left: calc(50% - 50vw + max(16px, env(safe-area-inset-left, 0px))); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.mapbox.full svg.plan { display: block; width: 100%; height: auto; max-height: 88vh; }
+/* 平面図：線の太さと破線は、拡大の倍率 --k（＝1÷拡大率。mapzoom.js が手を止めたときに入れる）を掛けて、見た目を同じ太さに保つ。
+   vector-effect: non-scaling-stroke は拡大のたびに全部の線を計算し直して重いので使わない（2026-11-29 本人「拡大すると重い」） */
+svg.plan { --k: 1; }
+svg.plan .grid { stroke-width: calc(1px * var(--k)); }
+svg.plan .cl-d { stroke-width: calc(4px * var(--k)); }
+svg.plan .cl-s { stroke-width: calc(2.2px * var(--k)); }
+svg.plan .cl-u { stroke-dasharray: calc(6px * var(--k)) calc(4px * var(--k)); }
+svg.plan .bridge { stroke-width: calc(9px * var(--k)); }
+svg.plan .detail polyline { stroke-width: calc(1.4px * var(--k)); }
+svg.plan .detail .t-hasu { stroke-width: calc(1.6px * var(--k)); }
+svg.plan .detail .t-depot { stroke-width: calc(1.1px * var(--k)); }
+svg.plan .detail .t-stop { stroke-width: calc(2.4px * var(--k)); }
+svg.plan .detail .t-plat { stroke-width: calc(0.8px * var(--k)); }
+svg.plan .m-coast { stroke-width: calc(1px * var(--k)); }
+svg.plan .m-river-line { stroke-width: calc(1.2px * var(--k)); }
+svg.plan .m-bnd-city { stroke-width: calc(1.3px * var(--k)); stroke-dasharray: calc(9px * var(--k)) calc(3px * var(--k)) calc(2px * var(--k)) calc(3px * var(--k)); }
+svg.plan .m-bnd-ward { stroke-width: calc(1px * var(--k)); stroke-dasharray: calc(2px * var(--k)) calc(3px * var(--k)); }
+svg.plan .m-yard { stroke-width: calc(0.6px * var(--k)); }
+svg.plan .m-jr { stroke-width: calc(3.2px * var(--k)); }
+svg.plan .m-jr-dash { stroke-width: calc(1.6px * var(--k)); stroke-dasharray: calc(7px * var(--k)) calc(7px * var(--k)); }
+svg.plan .m-shinkansen { stroke-width: calc(4.2px * var(--k)); }
+svg.plan .m-shinkansen-dash { stroke-width: calc(2.2px * var(--k)); stroke-dasharray: calc(14px * var(--k)) calc(6px * var(--k)); }
+.mapbox { overflow: hidden; }
+.mapbox svg.plan { transform-origin: 0 0; }
+.mapbox svg.plan.moving { will-change: transform; }
+/* 平面図の地図は、ページがダーク表示でも常にライトの色で描く（2026-11-29 本人「地図は常にライトモードに」）。:root のライトの値をそのまま持たせる */
+svg.plan { color-scheme: light; --bg: #f6f3ee; --panel: #fffdf9; --fg: #35383b; --mute: #6c6a66; --line: #ddd6cc; --grid: #e8e2d9; --c-main: #2b3a67; --c-hasu: #236962; --c-okumo: #8f6420; --accent: #b89a82; --s-under: #7d7f99; --s-tunnel: #5b5d66; --s-bridge: #4f86b0; --s-via: #b08a6e; --s-emb: #c9b48f; --s-flat: #d9d3c4; --s-cut: #9aa27a; --ground: #e3dccd; --ground-line: #b9ad97; --rail: #35383b; --zone: rgba(184, 154, 130, .16); --ok: #3d7a4f; --ng: #b23b30; --hit: #fbe9e2; --v-base: #9b9790; --v-plan: #be493b; --v-lim: #35383b; --m-land: #f3f1ec; --m-plateau: #e6efda; --m-mtn1: #dbead2; --m-mtn2: #c8e0bb; --m-mtn3: #b3d4a4; --m-town: #ebeae7; --m-core: #e1dfdb; --m-sea: #aadaff; --m-river: #aadaff; --m-river-line: #86bff0; --m-ink: #5f6368; --m-halo: #ffffff; --m-jr: #4a4d52; --m-bnd: #9aa0a6; --m-yard: #e2dfd9; --m-shin: #3d7be0; --f-sans: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif; --f-num: "JetBrains Mono", ui-monospace, Consolas, monospace; --m-fill: #e7e4de; --m-port: #d9d6d0; --m-island: #f3f1ec; --m-label-water: #3f78c0; }
+.mapbox.full { background: #f3f1ec; --panel: #fffdf9; --fg: #35383b; --line: #ddd6cc; --accent: #b89a82; color-scheme: light; }   /* 拡大縮小のボタンもライトの色 */
+/* Google マップに寄せた色（2026-11-29 本人「色使いをGoogle Mapに寄せて」）：陸は薄いベージュ、水は水色、山は緑の段、街は灰色、境界は灰色の破線、地名は灰色の字 */
+svg.plan .grid { stroke: #000; stroke-opacity: .05; }
+svg.plan .m-coast { stroke: none; }
+svg .m-fill { fill: var(--m-fill); }
+svg .m-port { fill: var(--m-port); }
+svg .m-island { fill: var(--m-island); stroke: #c9c6bf; stroke-width: calc(0.6px * var(--k, 1)); }
+svg .m-bw { fill: none; stroke: #b9b6b0; stroke-width: calc(2.6px * var(--k, 1)); stroke-linecap: round; stroke-linejoin: round; }
+svg .jr-stn { fill: #fff; stroke: var(--m-jr); stroke-width: 2; }
+svg .ml-jrstn { font-size: 11px; font-weight: 700; fill: #3c4043; text-anchor: start; }
+svg .ml-island { font-size: 11px; font-weight: 500; fill: #3c4043; }
+svg .ml-city { fill: #3c4043; }
+svg .ml-river, svg .ml-sea { fill: var(--m-label-water); }
+svg .ml-mtn { fill: #4f7a45; }
+/* 地下鉄（2026-11-29）：白いふちどりに線の色。駅は白い丸に線の色のふち、乗り換えの駅は大きく */
+svg.plan .m-sub-case { fill: none; stroke: #fff; stroke-width: calc(5.4px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg.plan .m-sub { fill: none; stroke-width: calc(3.2px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg .sub-stn { fill: #fff; stroke-width: 2; }
+svg .sub-stn.tr { stroke: #3c4043 !important; stroke-width: 2.2; }
+svg .ml-substn { font-size: 10.5px; font-weight: 500; fill: #3c4043; }
+svg .ml-subway { font-size: 11px; font-weight: 700; fill: #3c4043; }
+/* 空港（2026-11-29）：Google マップの空港のような薄い紫がかった灰色の敷地に、濃い滑走路 */
+svg .m-apt-ground { fill: #e8e6ef; }
+svg .m-apt-apron { fill: #d9d7e3; }
+svg .m-apt-taxi { fill: #c9c7d4; }
+svg .m-apt-runway { fill: #a9a8b6; }
+svg .m-apt-building { fill: #d3d0dd; stroke: #b3afc2; stroke-width: calc(0.5px * var(--k, 1)); }
+svg .m-apt-terminal { fill: #c4c0d3; stroke: #a5a1b6; stroke-width: calc(0.6px * var(--k, 1)); }
+/* 城・公園（2026-11-29）：Google マップの公園の緑、堀と池は水の色 */
+svg .m-park-green { fill: #c5e8c5; }
+svg .m-park-inner { fill: #b2dbb0; stroke: #9bc79a; stroke-width: calc(0.5px * var(--k, 1)); }
+svg .m-park-moat { fill: #aadaff; }
+svg .m-park-keep { fill: #8d8478; }
+svg .ml-park { font-size: 11px; font-weight: 700; fill: #2f7a3a; }
+/* 高速道路（2026-11-29 本人「高速道路のルートも考えたい」）：茶色のふちどりの中に黄色の線（道路地図の高速道路の形。蓮木線の緑と分ける）、IC・JCT は茶色のふちの四角 */
+svg.plan .m-road-case { fill: none; stroke: #b9772f; stroke-width: calc(5.4px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg.plan .m-expressway { fill: none; stroke: #f7cf74; stroke-width: calc(3.0px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg .ic { fill: #fff; stroke: #b9772f; stroke-width: 1.8; }
+svg .ml-ic { font-size: 10px; font-weight: 500; fill: #8a5414; text-anchor: start; }
+svg .ml-road { font-size: 11px; font-weight: 700; fill: #8a5414; }
+svg.plan .m-road-bridge { fill: none; stroke: #6b5a48; stroke-width: calc(6.6px * var(--k)); stroke-linecap: butt; }
+/* 新交通（2026-11-29 本人「犬電グループの犬村空港鉄道が運営する新交通」→ 愛称あおぼし線・青白）：濃い青のふちの中に青白い線、まん中に濃い青の細い破線（高架の案内軌条）。駅は地下鉄と同じ印。色は toml の color・edge */
+svg.plan .m-agt-case { fill: none; stroke-width: calc(6px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg.plan .m-agt { fill: none; stroke-width: calc(4px * var(--k)); stroke-linejoin: round; stroke-linecap: round; }
+svg.plan .m-agt-dash { fill: none; stroke-width: calc(0.9px * var(--k)); stroke-dasharray: calc(5px * var(--k)) calc(4px * var(--k)); }
+svg .ml-agt { font-size: 11px; font-weight: 700; fill: #3f6a99; }
