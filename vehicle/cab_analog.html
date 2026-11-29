@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>犬電 運転台</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@500&family=BIZ+UDPGothic:wght@400;700&family=Barlow+Semi+Condensed:wght@600&display=swap" rel="stylesheet">
+<style>
+/* 犬電 3000系・4000系の運転台（指針式計器・数字表示器・表示灯）。運転台の中を写す画面なので、暗い色だけで作る */
+:root{color-scheme:dark;--bg:#14171a;--panel:#23272b;--panel2:#2c3136;--edge:#4b5258;--ink:#e6e3dc;--sub:#9aa1a7;--dim:#5b6268;
+  --face:#252c35;--wall:#3b4147;
+  --amber:#ffb340;--green:#6fe08a;--red:#ff5a4f;--white:#f4f1ea;--blue:#7cc4ff;--warn:#f2c230;
+  --f-ui:"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;--f-num:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;line-height:1.6}
+.wrap{max-width:1480px;margin:0 auto;padding-block:16px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:12px}
+header h1{margin:0;font-size:20px}
+header p{margin:2px 0 0;color:var(--sub);font-size:13px;max-width:90ch}
+header a{color:var(--blue)}
+.stage{overflow-x:auto;border:1px solid var(--edge);border-radius:10px;background:#0c0e10}
+#cab{display:block;width:100%;min-width:960px;height:auto;font-family:var(--f-ui);user-select:none}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.box{background:var(--panel);border:1px solid var(--edge);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.box h2{margin:0;font-size:13px;color:var(--sub);font-weight:500;letter-spacing:.04em}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,select{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--edge);border-radius:6px;padding:6px 10px;min-height:36px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--blue);background:#24405a}
+svg .gscr{font-family:"BIZ UDPGothic","BIZ UDGothic","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+svg .gscr .n{font-family:"Barlow Semi Condensed","BIZ UDPGothic",sans-serif}
+svg .tap{cursor:pointer}
+svg .tap[aria-disabled=true]{cursor:not-allowed}
+svg .tap:focus-visible{outline:4px solid var(--ink);outline-offset:-4px}
+button:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.note{font-size:12px;color:var(--sub);margin:0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--sub)}
+.legend i{display:inline-block;width:22px;height:0;border-top:2px dashed var(--sub);vertical-align:middle;margin-right:4px}
+/* SVG の部品 */
+input[type=range]{width:110px;vertical-align:middle;accent-color:var(--blue)}
+svg .num{font-family:var(--f-num)}
+svg .tbd{fill:none;stroke:var(--sub);stroke-width:1.5;stroke-dasharray:6 5}
+svg .hit{cursor:pointer}
+svg .hit:hover{filter:brightness(1.25)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>犬電 運転台</h1>
+<p>3000系・4000系は指針式、5000系はグラスコックピットです。運転台の種類は、下の「車種」で決まります。車両仕様の「<a href="spec.html#untendai">運転台・保安装置</a>」で決まっている器具を当てはめ、点線の枠と「仮」の付いた器具は、位置や形がまだ決まっていないものです。マスコンはクリックか、キーボードで動かせます：↑ か Q で奥へ（ブレーキ側）1段、↓ か Z で手前へ（力行側）1段、A で N の向きへ1段、N で N、E で非常。走りは犬電の性能（起動加速度3.3km/h/s、定出力60km/hから、特性域100km/hから、常用最大4.0km/h/s、非常4.5km/h/s）で計算しています。</p>
+</header>
+
+<div class="stage"><svg id="cab" viewBox="0 0 1600 900" role="group" aria-label="犬電の運転台"></svg></div>
+
+<div class="ctl">
+  <div class="box">
+    <h2>ATC（試験用に信号を変える）</h2>
+    <div class="row">
+      <label>許容速度 <select id="allow"><option>120</option><option selected>110</option><option>95</option><option>80</option><option>65</option><option>45</option><option>25</option><option value="0">0（停止）</option></select></label>
+      <label>予告速度 <select id="next"><option value="">なし</option><option>95</option><option>80</option><option selected>65</option><option>45</option><option>25</option><option value="0">0</option></select></label>
+    </div>
+    <div class="row"><span>予告速度の区間の始まりまで <b id="pdist" class="num">―</b></span><button id="prestart" type="button">800m手前からやり直す</button></div>
+    <p class="note">予告速度を選ぶと、その区間の始まりが800m先にあるとして、車上で減速パターン（区間の始まりで予告速度まで下がる曲線）を作ります。現在速度がパターンに近づくと「接近」、パターンか許容速度を超えると「ブレーキ」が点き、ATCが常用ブレーキをかけます（ハンドルがNのままでもかかります）。区間に入ると、予告速度が新しい許容速度になります。パターンの減速度・接近の余裕は仕様で未設定のため、ここでは減速度3.0km/h/s、接近はパターンの5km/h手前に仮置きしています。</p>
+  </div>
+  <div class="box">
+    <h2>車種と音</h2>
+    <div class="row"><button id="sndpw" type="button" aria-pressed="true">音を止める</button><label>車種 <select id="sndpre"></select></label></div>
+    <div class="row"><label>音量 <input type="range" id="sndvol" min="0" max="100" value="85"></label><label>インバータ音 <input type="range" id="sndinv" min="0" max="200" value="100"> <span id="sndinvv" class="num">100%</span></label></div>
+    <div class="row"><span>今の変調 <b id="sndmode" class="num">―</b></span></div>
+    <p class="note" id="sndnote">マスコンを動かすと鳴り始めます（ブラウザの決まりで、操作の前には鳴らせません）。音は「<a href="sound.html" style="color:var(--blue)">走行音</a>」のページと同じ作りで、車内の音です。運転台の速度と、マスコン・ATCの力行とブレーキに合わせて変わります。</p>
+  </div>
+  <div class="box">
+    <h2>表示灯・EB・戸</h2>
+    <div class="row"><button id="lamptest" type="button">表示灯の点検（全灯）</button><button id="kounai" type="button">構内モード（25km/h照査）</button></div>
+    <div class="row"><button id="reset" type="button">停止して初めに戻す</button><label><input type="checkbox" id="tzone" checked> TASC区間（高島〜軒屋）</label></div>
+    <div class="row"><span>次の停止位置まで <b id="stopd" class="num">―</b></span></div>
+    <p class="note">TASC：表示だけで、ブレーキはかけません。停止位置の500m手前（地上子・仮）を通ると「TASC制御」が点き、戸を開けるか通り過ぎると消えます。防護無線装置の上の「TASC切」スイッチで切ると「TASC切」が点きます。停車は運転士のブレーキで行います。戸を開けて閉めると、次の停車駅へ進みます（指針式は1200m先・仮、グラスは急行3017の次の停車駅）。止まらずに30m通り過ぎたときも、次の停車駅へ進みます。</p>
+    <p class="note">EB：60秒操作がないと警報し、さらに5秒応答がないと非常ブレーキ（時間は仕様で未確定のため仮）。応答は机の「EB確認」ボタンで。保安装置（EBなど）で非常停止したあとは「非常」の灯が点き、透明カバーの「保安非常復帰」を押して戻します（停止中・ハンドルがB1〜B6のときだけ）。ハンドルの「非常」は強いブレーキがかかるだけで、戻せば緩み、「非常」の灯も点きません。戸は机の手前の面の戸扱いボタン（赤が開、白が閉、黒が再開閉。割り当ては仮）で、停止中だけ開けられます。戸が開いている間と、逆転器が「前」以外のときは力行しません（戸との連動は仕様で未定のため仮）。防護無線装置の上の白い「表示灯点検」ボタンは、押している間だけ表示灯を全部点けます。戸閉表示灯は速度計の真下にあり、左右の戸で共通です。</p>
+  </div>
+  <div class="box" id="boxG" hidden>
+    <h2>グラスコックピットの画面</h2>
+    <p class="note">正面のメイン画面に計器とATC、右のサブ画面に運転支援を出します。列車は採用ダイヤの急行3017（軒屋 10:02:45 → 犬塚）で、軒屋の発車前から始まります。画面の中の「画面入替」「輝度変更」も押せます。</p>
+    <div class="row"><button id="zoomB" type="button" aria-pressed="false">画面に寄る</button></div>
+    <div class="row" id="gfail" role="group" aria-label="画面の故障"></div>
+    <p class="note" id="gfailn"></p>
+    <p class="note">サブだけの故障では、メインを計器・ATCに固定し、入れ替えできません。メインの故障では運転できません（仕様）。保安ブレーキ・非常は表示灯で示し、EB警報と停止パターンへの接近だけ、画面の上に帯を出します。仮のもの：前方の線路を3km出すこと、明るさを画面ごとに変えること、遅れの出し方、5001F・5015F・5026F の編成、ATCの許容・予告（操作欄で選ぶ）。画面は16:9です。入れていないもの：エアセクション（場所が未定）、列車番号設定・案内の入力（画面と兼用か別体かが未定）。画面の置き方も仮です。</p>
+  </div>
+  <div class="box" id="boxA">
+    <h2>写真から移したところ・仮のところ</h2>
+    <div class="legend"><span><i></i>位置・形が未定（仮置き）</span></div>
+    <p class="note">名古屋市交通局N1000形の運転台の並べ方を左右反転したものです。マスコンは左手、グリップは右手です。計器盤は左から、表示灯と圧力計・電流計、速度計（ATCの外周表示と、真下に丸い戸閉表示灯）、ATC表示器（許容速度・予告速度をまとめた一つの7セグメント表示。許容は緑の点灯、低い予告があるときは予告の数字を黄色の点滅、「予告」の文字は点灯）、設定・案内用の縦長のタッチパネル、防護無線装置の順に並びます。列車無線の受話器は左の壁、時刻表差しは計器盤の右端の上（写真と同じ側）にあります。</p>
+    <p class="note">N1000形の写真を左右反転して、器具の位置と大きさの比を移しています。表示灯は、写真の表示灯の板（黒い板に四角い灯が2段）の形にそろえ（写真は10個ずつですが、幅を詰めるために8個ずつです）、消えていても色付きのレンズと刻まれた文字がうっすら見える作りにしています。左上から順に、保安装置（ATC・構内・ORP・接近・ブレーキ・非常・EB・ATC故障・踏切支障）・回生・「TASC切」・「TASC制御」で、残りの4個は予備です。TASCの表示と切り方は、調べた範囲でよくある形（ふだんは入れっぱなしで「TASC切」スイッチがあり、地上子を通ると「TASC制御」が点き、戸を開けると消える）に合わせた案です。写真から各灯の文字は読み取れないため、並び順と、仕様にない「非常」「回生」の灯は仮です。用途が写真から読み取れない器具（左の壁の上のスイッチ、発車予告ボタン）は形だけ置いて「仮」としています。左の壁の丸い計器は架線電圧計として仮に当てています。写真の右端の横長のモニタは、縦長のタッチパネル（列車番号・自動放送・旅客案内・表示器の操作だけに使う）に置き換えました。運転支援端末（仕様では主計器とは別体の小型端末・位置未定）は、いったん置いていません。タッチパネルの画面は東急の設定画面に寄せ、メニューは「列番指定」（列番を入れると種別・行先が決まる）・「サービス」（表示器設定・スポット放送）・「モニタリング」（各車の異常の検知。押すと試験用に異常を起こせる）・「故障記録」の4つです。列番の表は仮の見本です。警笛は足元のペダルを想定し、この絵には描いていません。運転席の左右位置は仕様で未確定です。列車無線の受話器は、仕様どおり運転席の左側の壁面に置いています。防護無線装置は本人が示した写真の形で計器盤の右端に、保安非常復帰はグリップの奥に置いていて、どちらも仕様の位置（防護無線は左側の受話器付近、復帰はグリップの右側の奥）とは違います。防護無線装置の文字は写真から読み取れないため、ボタンと灯の割り当ては仮です。</p>
+  </div>
+</div>
+</div>
+
+<script src="vvvf_engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.getElementById('cab');
+  const css = getComputedStyle(document.documentElement);
+  const C = n => css.getPropertyValue('--' + n).trim();
+  let layer = svg;   // 親を指定しない部品の置き先。器具の群れをまとめて動かすときに切り替える
+  const into = G => { layer = G || svg; };
+  function el(tag, attrs, parent, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; (parent || layer).appendChild(e); return e; }
+  function g(parent, attrs) { return el('g', attrs || {}, parent); }
+  const txt = (x, y, s, o) => el('text', Object.assign({ x, y, 'text-anchor': 'middle', 'font-size': 10, fill: C('sub') }, o || {}), null, s);
+
+  /* ---------------- 下地：窓・日除け・右の壁 ---------------- */
+  const defs = el('defs', {});
+  const lg = el('linearGradient', { id: 'sky', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  el('stop', { offset: 0, 'stop-color': '#4c6a82' }, lg); el('stop', { offset: 1, 'stop-color': '#a3b6c2' }, lg);
+  const lg2 = el('linearGradient', { id: 'deskg', x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  el('stop', { offset: 0, 'stop-color': '#343d49' }, lg2); el('stop', { offset: 1, 'stop-color': '#262d36' }, lg2);
+  el('rect', { x: 0, y: 0, width: 1600, height: 900, fill: '#101214' });
+  el('rect', { x: 0, y: 0, width: 150, height: 900, fill: C('wall') });                                 // 左の壁（柱）
+  el('rect', { x: 160, y: 20, width: 1260, height: 470, rx: 10, fill: 'url(#sky)' });                  // 前面窓
+  [['M560 490 L688 230', 3], ['M800 490 L702 230', 3], ['M420 490 L640 260', 2], ['M960 490 L760 260', 2]].forEach(([d, w]) => el('path', { d, stroke: '#d8dcd6', 'stroke-width': w, opacity: .5, fill: 'none' }));
+  el('rect', { x: 400, y: 20, width: 620, height: 52, rx: 6, fill: '#2d3a48', opacity: .85 });          // 日除け（つまみ付き）
+  [560, 860].forEach(x => el('rect', { x: x - 8, y: 30, width: 16, height: 46, rx: 4, fill: '#555b61' }));
+  el('rect', { x: 1080, y: 478, width: 340, height: 422, fill: C('wall') });                            // 右の壁（窓の下）
+  el('rect', { x: 1430, y: 30, width: 160, height: 620, rx: 8, fill: 'url(#sky)', opacity: .55 });      // 右の側窓
+
+  /* ---------------- 計器盤の右端の上：時刻表差し（写真と同じ右。図は x=124〜336 で描いて右へずらす） ---------------- */
+  into(g(svg, { transform: 'translate(746 0)' }));
+  el('rect', { x: 150, y: 196, width: 160, height: 190, rx: 4, fill: '#1b1f23', stroke: '#444' });
+  el('rect', { x: 160, y: 204, width: 140, height: 172, rx: 2, fill: '#e4e0d4' });
+  txt(230, 222, '行路表・時刻表', { fill: '#333', 'font-size': 11 });
+  for (let i = 0; i < 8; i++) { const y = 236 + i * 17; el('line', { x1: 166, x2: 294, y1: y, y2: y, stroke: '#aaa' }); if (i % 3 === 1) el('line', { x1: 166, x2: 294, y1: y + 8, y2: y + 8, stroke: i === 4 ? '#c0392b' : '#3a6fc0', 'stroke-width': 2, opacity: .7 }); }
+  el('rect', { x: 124, y: 386, width: 212, height: 88, rx: 6, fill: '#1b1f23', stroke: '#444' });
+  [175, 285].forEach(x => el('rect', { x: x - 10, y: 400, width: 20, height: 14, rx: 2, fill: '#c8ccd0' }));
+  txt(230, 444, '時刻表差し', { 'font-size': 11 });
+  txt(230, 460, '（仮）', { 'font-size': 11 });
+  into(null);
+
+  /* ---------------- 計器盤（正面の縦の面）と机。左端のスイッチ列を液晶の右へ移した分だけ幅を詰めたので、図は前の位置で描いて左へずらす ---------------- */
+  const LAMPS = {};   // 表示灯（名前 → 点け消し）
+  const cabG = g(svg, { transform: 'translate(-96 0)' });
+  const faceA = g(cabG), faceG = g(cabG, { display: 'none' });   // 計器盤の土台（指針式・グラス）
+  into(faceG);
+  el('rect', { x: 246, y: 478, width: 929, height: 222, rx: 6, fill: C('face'), stroke: C('edge') });
+  into(faceA);
+  el('rect', { x: 246, y: 478, width: 929, height: 222, rx: 6, fill: C('face'), stroke: C('edge') });
+  [[256, 294], [556, 174], [736, 430]].forEach(([x, w]) => el('rect', { x, y: 488, width: w, height: 202, rx: 4, fill: '#20262e', stroke: '#39414b' }));
+
+  const cabR = g(cabG, { transform: 'translate(-70 0)' });   // 速度計から右（左の計器の間隔を詰めた分だけ左へずらす）
+  into(cabR);
+  // 表示灯点検（押している間だけ表示灯を全部点ける）とTASC切。前の「スイッチ類（仮）」のうち使っている二つだけを、防護無線装置の上に残した
+  const ltBtn = el('circle', { cx: 1160, cy: 505, r: 10, fill: '#d9dde0', stroke: '#777', 'stroke-width': 2, class: 'hit' });
+  txt(1160, 526, '表示灯点検', { 'font-size': 8 });
+  let ltHold = false;
+  ltBtn.addEventListener('pointerdown', () => { ltHold = true; }); ['pointerup', 'pointerleave'].forEach(e => ltBtn.addEventListener(e, () => { ltHold = false; }));
+  el('rect', { x: 1198, y: 493, width: 24, height: 24, rx: 3, fill: '#2b2f33', stroke: '#555' });
+  const tascSw = el('rect', { x: 1206, y: 495, width: 8, height: 12, rx: 3, fill: '#d0d3d6', 'pointer-events': 'none' });   // 上＝入、下＝切
+  el('rect', { x: 1198, y: 493, width: 24, height: 24, fill: 'transparent', class: 'hit' }).addEventListener('click', () => { st.tascOff = !st.tascOff; touch(); });
+  txt(1210, 526, 'TASC切', { 'font-size': 8 });
+
+  // 防護無線装置（本人が示した写真の形。計器盤の右端、前の「スイッチ類（仮）」の場所。図は 98×178 で描いて縮める）
+  // 写真：灰青の縦長の箱。左上に赤い板（四隅のねじ・上に白い文字）と丸い透明カバーの中の赤いボタン、右上に緑のLED・小さな黒いつまみ・四角い小窓2つ、
+  // その下に黒いボタン2つ・スピーカーの穴・白い注意書き、左下に黄と緑の点、左の縁の上半分に青い帯。文字は読み取れないので、割り当ては犬電の仕様（発報・消音・復位・発報灯・受信灯）に合わせた仮のもの
+  {
+    into(g(cabR, { transform: 'translate(1143 532) scale(.83)' }));
+    const BX = 0, BY = 0, BW = 98, BH = 178;
+    const bg = el('linearGradient', { id: 'bgBody', x1: 0, y1: 0, x2: 1, y2: 1 }, defs); el('stop', { offset: 0, 'stop-color': '#5a636e' }, bg); el('stop', { offset: 1, 'stop-color': '#3c444d' }, bg);
+    const bl = (x, y, t, o) => txt(x, y, t, Object.assign({ 'font-size': 7, fill: '#e6eaee' }, o || {}));
+    el('rect', { x: BX + 1, y: BY + 4, width: BW, height: BH, rx: 6, fill: '#05070a' });                             // 下の影（箱の厚み）
+    el('rect', { x: BX, y: BY, width: BW, height: BH, rx: 6, fill: 'url(#bgBody)', stroke: '#79828c' });
+    el('rect', { x: BX, y: BY + 7, width: 4, height: 94, fill: '#1f7fd6' });                                          // 左の縁の青い帯
+    // 赤い板と、丸い透明カバーの中の発報ボタン
+    el('rect', { x: BX + 7, y: BY + 5, width: 60, height: 66, rx: 1.5, fill: '#e3141c' });
+    [[12, 11], [62, 11], [12, 65], [62, 65]].forEach(([dx, dy]) => el('circle', { cx: BX + dx, cy: BY + dy, r: 2.4, fill: '#e9c9a8', stroke: '#8a4b32', 'stroke-width': .6 }));
+    bl(BX + 37, BY + 13, '発報', { 'font-weight': 700, fill: '#fff' });
+    const cx = BX + 37, cy = BY + 41;
+    const bHatsu = el('circle', { cx, cy, r: 24, fill: '#3a3f46', stroke: '#1a1d20', class: 'hit' });
+    el('circle', { cx, cy, r: 13, fill: 'none', stroke: '#b9bfc4', 'stroke-width': 1, opacity: .8, 'pointer-events': 'none' });
+    for (let k = 0; k < 6; k++) { const a = (k * 60 - 90) * Math.PI / 180; el('line', { x1: cx + 13 * Math.cos(a), y1: cy + 13 * Math.sin(a), x2: cx + 23 * Math.cos(a), y2: cy + 23 * Math.sin(a), stroke: '#b9bfc4', 'stroke-width': 1, opacity: .8, 'pointer-events': 'none' }); }
+    el('circle', { cx, cy, r: 8, fill: '#d8322c', stroke: '#7a1512', 'pointer-events': 'none' });
+    el('path', { d: `M${cx - 17} ${cy - 9} A19 19 0 0 1 ${cx - 2} ${cy - 19}`, fill: 'none', stroke: '#fff', 'stroke-width': 2, opacity: .35, 'pointer-events': 'none' });   // カバーの映り込み
+    // 右上：電源のLED・試験のつまみ・発報灯と受信灯の小窓
+    el('rect', { x: BX + 75, y: BY + 9, width: 8, height: 4, rx: 1.5, fill: '#5cf02a', transform: `rotate(-20 ${BX + 79} ${BY + 11})` });
+    bl(BX + 79, BY + 22, '電源', { 'font-size': 6 });
+    el('circle', { cx: BX + 79, cy: BY + 30, r: 3.4, fill: '#15181b', stroke: '#000' });
+    bl(BX + 79, BY + 41, '試験', { 'font-size': 6 });
+    const win = (id, y, t) => { const r = el('rect', { x: BX + 70, y, width: 22, height: 12, rx: 1.5, fill: '#6b747e', stroke: '#4a525b' }); const x = bl(BX + 81, y + 8.8, t, { fill: '#39414a' });
+      LAMPS[id] = { set(on, blink) { const vis = on && (!blink || (Date.now() / 300 | 0) % 2 === 0); r.setAttribute('fill', vis ? C('red') : '#6b747e'); x.setAttribute('fill', vis ? '#fff' : '#39414a'); } }; };
+    win('bhs', BY + 46, '発報'); win('bjs', BY + 61, '受信');
+    // 黒いボタン2つ（消音・復位）
+    const knob = (y, t, f) => { const b = el('circle', { cx: BX + 21, cy: y, r: 9.5, fill: '#0c0e10', stroke: '#2b3036', class: 'hit' }); el('circle', { cx: BX + 18, cy: y - 3, r: 2, fill: '#fff', opacity: .55, 'pointer-events': 'none' }); bl(BX + 21, y + 18, t); b.addEventListener('click', f); };
+    knob(BY + 88, '消音', () => {});                         // 音はまだつないでいないので、押しても何も変わらない
+    knob(BY + 131, '復位', () => { st.bougo = false; });
+    bHatsu.addEventListener('click', () => { st.bougo = true; });
+    // スピーカーの穴・白い注意書き・黄と緑の点・ねじ
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 5; b++) el('rect', { x: BX + 38 + a * 6.5, y: BY + 100 + b * 6.5, width: 3.4, height: 3.4, rx: 1, fill: '#0b0d0f' });
+    el('rect', { x: BX + 67, y: BY + 108, width: 25, height: 38, fill: '#e3e1e2' });
+    for (let k = 0; k < 6; k++) el('line', { x1: BX + 70, x2: BX + 89, y1: BY + 114 + k * 5, y2: BY + 114 + k * 5, stroke: '#9a9a9e', 'stroke-width': .8 });
+    el('circle', { cx: BX + 13, cy: BY + 160, r: 3.6, fill: '#f2c81e' }); el('circle', { cx: BX + 13, cy: BY + 170, r: 3, fill: '#159a68' });
+    el('circle', { cx: BX + 84, cy: BY + 164, r: 2.6, fill: '#d9c3a0', stroke: '#8a7350', 'stroke-width': .6 });
+    into(cabR);
+    txt(1184, 696, '防護無線装置', { 'font-size': 9 });
+  }
+  const anL = g(cabG); into(anL);   // 指針式だけの器具（表示灯・圧力計・電流計）
+
+  // 表示灯（2段。写真の表示灯の格子を左右反転した位置）
+  // 表示灯の板（実車の表示灯ユニットの形：黒い板に四角い灯を2段。写真は10個ずつだが、幅を詰めるために8個ずつ。色付きのレンズに文字が刻んであり、消えていても色と文字がうっすら見える）
+  const lglow = el('filter', { id: 'lglow', x: '-50%', y: '-50%', width: '200%', height: '200%' }, defs); el('feGaussianBlur', { stdDeviation: 3 }, lglow);
+  function tile(id, x, y, label, color) {
+    const W = 33, H = 25, G = g();
+    const glow = el('rect', { x: x - 1, y: y - 1, width: W + 2, height: H + 2, rx: 3, fill: color || '#000', opacity: 0, filter: 'url(#lglow)' }, G);
+    el('rect', { x, y, width: W, height: H, rx: 2, fill: '#2b2f33', stroke: '#000' }, G);             // 枠
+    const lens = el('rect', { x: x + 2, y: y + 2, width: W - 4, height: H - 4, rx: 1, fill: color || '#3a3d40', opacity: color ? .16 : .5 }, G);
+    el('rect', { x: x + 3, y: y + 2.5, width: W - 6, height: 3, rx: 1, fill: '#fff', opacity: .06 }, G);   // レンズのつや
+    const lines = label ? label.split('/') : [];
+    const ts = lines.map((s, k) => el('text', { x: x + W / 2, y: y + H / 2 + 3 + (k - (lines.length - 1) / 2) * 9.5, 'text-anchor': 'middle', 'font-size': lines.length > 1 ? 8 : (s.length >= 4 ? 7.5 : 9), 'font-weight': 700, fill: color || '#777', opacity: .45 }, G, s));
+    const o = { set(on, blink) { const vis = on && (!blink || (Date.now() / 300 | 0) % 2 === 0) && !!color;
+      lens.setAttribute('opacity', vis ? 1 : (color ? .16 : .5)); glow.setAttribute('opacity', vis ? .55 : 0);
+      ts.forEach(t => { t.setAttribute('fill', vis ? '#1a1a1a' : (color || '#777')); t.setAttribute('opacity', vis ? .9 : .45); }); } };
+    if (id) LAMPS[id] = o; return o;
+  }
+  el('rect', { x: 259, y: 492, width: 288, height: 64, rx: 3, fill: '#0c0e10', stroke: '#3a3f45' });
+  [262, 544].forEach(x => [496, 552].forEach(y => el('circle', { cx: x, cy: y, r: 1.6, fill: '#555' })));   // 板の留めねじ
+  {
+    // 左上から順に、保安装置（ATC → 照査の状態 → ブレーキ → 故障・支障）・回生・TASC。残りは予備（文字なし）
+    const row1 = [['atc', 'ATC', 'green'], ['kounai', '構内', 'white'], ['orp', 'ORP', 'amber'], ['appr', '接近', 'amber'], ['brk', 'ブレーキ', 'red'],
+                  ['hijo', '非常', 'red'], ['eb', 'EB', 'red'], ['atcf', 'ATC/故障', 'red'], ['fumi', '踏切/支障', 'red'], ['regen', '回生', 'white']];
+    const all = [...row1, ['tascoff', 'TASC/切', 'white'], ['tasc', 'TASC/制御', 'amber']];
+    for (let i = 0; i < 16; i++) { const [id, t, c] = all[i] || [null, '', null]; tile(id, 264.5 + (i % 8) * 35, 497 + (i / 8 | 0) * 29, t, c ? C(c) : null); }
+  }
+
+  // 計器
+  function gauge(cx, cy, r, o) {
+    const G = g(); const a0 = o.a0 ?? -225, a1 = o.a1 ?? 45, tick = o.tick ?? 16, numR = o.numR ?? r - 32;
+    el('circle', { cx, cy, r: r + (o.bezel || 10), fill: '#15181b', stroke: C('edge'), 'stroke-width': 2 }, G);
+    el('circle', { cx, cy, r, fill: '#f3f0e8' }, G);
+    const pos = (v, rr) => { const t = (v - o.min) / (o.max - o.min); const a = (a0 + (a1 - a0) * t) * Math.PI / 180; return [cx + rr * Math.cos(a), cy + rr * Math.sin(a)]; };
+    for (let v = o.min; v <= o.max + 1e-9; v += o.minor) {
+      const major = Math.abs((v - o.min) / o.major - Math.round((v - o.min) / o.major)) < 1e-6;
+      const [x1, y1] = pos(v, r - (major ? tick : tick / 2)), [x2, y2] = pos(v, r - 2);
+      el('line', { x1, y1, x2, y2, stroke: '#222', 'stroke-width': major ? 2 : 1 }, G);
+      if (major) { const [tx, ty] = pos(v, numR); el('text', { x: tx, y: ty + (o.fs || 15) * 0.35, 'text-anchor': 'middle', 'font-size': o.fs || 15, class: 'num', fill: '#222' }, G, o.fmt ? o.fmt(v) : v); }
+    }
+    if (o.zone) o.zone.forEach(([v0, v1, col]) => { const [x0, y0] = pos(v0, r - 3), [x1, y1] = pos(v1, r - 3); el('path', { d: `M${x0} ${y0} A${r - 3} ${r - 3} 0 0 1 ${x1} ${y1}`, fill: 'none', stroke: col, 'stroke-width': 3 }, G); });
+    el('text', { x: cx, y: cy + r * (o.unitY ?? -0.3), 'text-anchor': 'middle', 'font-size': o.ufs || 10, fill: '#444' }, G, o.unit);
+    if (o.title) el('text', { x: cx, y: cy + r + (o.titleDy ?? 22), 'text-anchor': 'middle', 'font-size': 10, fill: C('sub') }, G, o.title);
+    const needles = (o.needles || [{ color: '#111' }]).map(n => {
+      const ng = g(G); el('polygon', { points: `${cx - 3},${cy} ${cx},${cy - r + 10} ${cx + 3},${cy}`, fill: n.color }, ng);
+      return { g: ng, set(v) { const t = Math.max(0, Math.min(1, (v - o.min) / (o.max - o.min))); ng.setAttribute('transform', `rotate(${a0 + (a1 - a0) * t + 90} ${cx} ${cy})`); } };
+    });
+    const hub = el('circle', { cx, cy, r: 5, fill: '#333' }, G);
+    return { G, pos, needles, hub };
+  }
+  // 圧力計（赤針：元空気溜め／黒針：ブレーキシリンダ）・電流計（写真では右に圧力計・左に電流計。反転して左に圧力計）
+  const PR = gauge(338, 622, 50, { min: 0, max: 1.0, major: 0.2, minor: 0.05, unit: 'MPa', unitY: 0.45, title: '圧力計（赤MR・黒BC）', fs: 9, tick: 11, numR: 28, bezel: 7, titleDy: 19, fmt: v => v.toFixed(1), needles: [{ color: '#c0392b' }, { color: '#111' }] });
+  const AM = gauge(468, 622, 50, { min: -1000, max: 1000, major: 500, minor: 100, unit: '×100A', unitY: 0.78, title: '電流計（仮）', fs: 9, tick: 11, numR: 28, bezel: 7, titleDy: 19, fmt: v => String(Math.round(v / 100)) });
+
+  const anR = g(cabR); into(anR);   // 指針式だけの器具（速度計・ATC表示器・タッチパネル）
+  // 速度計（中央。四角い台に入った丸い速度計。外周の点でATCの許容速度（緑の点灯）・予告速度（黄色の点滅））
+  const SPX = 713, SPY = 573, SPR = 66;
+  el('rect', { x: 633, y: 493, width: 160, height: 160, rx: 6, fill: '#0d1116' });
+  const SP = gauge(SPX, SPY, SPR, { min: 0, max: 140, major: 20, minor: 10, unit: 'km/h', unitY: 0.45, fs: 12, tick: 12, numR: SPR - 24, bezel: 5 });
+  const ring = [];
+  for (let v = 0; v <= 140; v += 5) { const [x, y] = SP.pos(v, SPR + 9); ring.push({ v, c: el('circle', { cx: x, cy: y, r: 2.6, fill: '#1f2b38' }, SP.G) }); }
+  SP.G.appendChild(SP.needles[0].g); SP.G.appendChild(SP.hub);
+  // 戸閉表示灯（速度計の真下。左右の戸で共通、全部の戸が閉まると点く）
+  {
+    const rg = (id, c0, c1) => { const r = el('radialGradient', { id, cx: '38%', cy: '34%', r: '70%' }, defs); el('stop', { offset: 0, 'stop-color': c0 }, r); el('stop', { offset: 1, 'stop-color': c1 }, r); };
+    rg('dlOn', '#fff2c8', '#ff8a1a'); rg('dlOff', '#6b4a22', '#2a1a0c'); rg('dlRim', '#f2f3f4', '#6c7176');
+  }
+  const doorLamps = [];
+  function doorLamp(DX, DY, px, py) {   // 丸い知らせ灯と「戸閉」の銘板
+    el('rect', { x: px, y: py, width: 32, height: 18, rx: 2, fill: '#d8d4c8', stroke: '#888' });   // 銘板
+    txt(px + 16, py + 13, '戸閉', { 'font-size': 11, fill: '#222' });
+    const glow = el('circle', { cx: DX, cy: DY, r: 20, fill: '#ff9a2a', opacity: 0 });
+    el('circle', { cx: DX, cy: DY, r: 13, fill: 'url(#dlRim)', stroke: '#3a3d40' });                  // 金属の縁
+    el('circle', { cx: DX, cy: DY, r: 10, fill: '#15171a' });
+    const lens = el('circle', { cx: DX, cy: DY, r: 8.5, fill: 'url(#dlOff)' });                        // ふくらんだレンズ
+    el('ellipse', { cx: DX - 3, cy: DY - 3.5, rx: 3, ry: 2, fill: '#fff', opacity: .45 });             // レンズの映り込み
+    doorLamps.push(on => { lens.setAttribute('fill', on ? 'url(#dlOn)' : 'url(#dlOff)'); glow.setAttribute('opacity', on ? .35 : 0); });
+  }
+  doorLamp(728, 671, 676, 662);
+  LAMPS.door = { set(on) { doorLamps.forEach(f => f(on)); } };
+  // ATC表示器（許容速度・予告速度をまとめた一つの7セグメント表示器。速度計の右）
+  // 許容速度は緑の点灯。現在の許容速度より低い予告速度があるときは、予告速度の数字を黄色で点滅させ、「予告」の文字は黄色で点けたままにする
+  const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g', ' ': '' };
+  const SEG_OFF = '#1e1e1e';
+  function seg7(x, y, n) {
+    const w = 18, h = 36, t = 3.4, hh = h / 2 - 1.5 * t;
+    const R = { a: [x + t, y, w - 2 * t, t], b: [x + w - t, y + t, t, hh], c: [x + w - t, y + h / 2 + t / 2, t, hh], d: [x + t, y + h - t, w - 2 * t, t], e: [x, y + h / 2 + t / 2, t, hh], f: [x, y + t, t, hh], g: [x + t, y + h / 2 - t / 2, w - 2 * t, t] };
+    const digits = Array.from({ length: n }, (_, k) => { const o = {}; for (const s in R) { const [rx, ry, rw, rh] = R[s]; o[s] = el('rect', { x: rx + k * (w + 5), y: ry, width: rw, height: rh, rx: 1, fill: SEG_OFF }); } return o; });
+    return { set(str, color) { str = String(str).padStart(n, ' ').slice(-n); digits.forEach((o, k) => { const on = SEG[str[k]] ?? ''; for (const s in o) o[s].setAttribute('fill', on.includes(s) ? color : SEG_OFF); }); } };
+  }
+  el('rect', { x: 814, y: 520, width: 78, height: 80, rx: 4, fill: '#0a0a0a', stroke: '#555' });
+  const atcLblA = txt(836, 537, '許容', { 'font-size': 9, fill: SEG_OFF }), atcLblN = txt(870, 537, '予告', { 'font-size': 9, fill: SEG_OFF });
+  const dATC = seg7(821, 552, 3);
+  txt(853, 614, 'ATC表示器', { 'font-size': 9 });
+  // 携帯時計のくぼみ（ATC表示器の下。運転士の懐中時計を置く）。グラスでは2面の真ん中
+  const watchG = g(cabR); into(watchG);
+  el('rect', { x: 818, y: 621, width: 70, height: 66, rx: 10, fill: '#0b0d0f', stroke: '#000', 'stroke-width': 2 });
+  el('rect', { x: 820, y: 623, width: 66, height: 5, rx: 2, fill: '#000', opacity: .6 });   // くぼみの奥の影
+  el('rect', { x: 849, y: 629, width: 8, height: 6, rx: 2, fill: '#b9bcc0' });              // 竜頭
+  el('circle', { cx: 853, cy: 658, r: 23, fill: '#a9adb2', stroke: '#55595e' });           // 側
+  el('circle', { cx: 853, cy: 658, r: 19, fill: '#ece8de' });
+  for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; el('line', { x1: 853 + 15.5 * Math.sin(a), y1: 658 - 15.5 * Math.cos(a), x2: 853 + 18 * Math.sin(a), y2: 658 - 18 * Math.cos(a), stroke: '#333', 'stroke-width': i % 3 ? 1 : 1.8 }); }
+  const clkH = el('line', { x1: 853, y1: 658, x2: 853, y2: 648, stroke: '#222', 'stroke-width': 2.2 });
+  const clkM = el('line', { x1: 853, y1: 658, x2: 853, y2: 644, stroke: '#222', 'stroke-width': 1.3 });
+  const clkS = el('line', { x1: 853, y1: 661, x2: 853, y2: 643, stroke: '#c0392b', 'stroke-width': .8 });
+  el('circle', { cx: 853, cy: 658, r: 1.8, fill: '#222' });
+  into(anR);
+
+
+  // 設定・案内用タッチパネル（縦長）。列車番号・自動放送・旅客案内・表示器の操作だけに使う（運転士支援は別の装置）
+  // 画面は東急の設定画面に寄せる：紺の地、上に細い状態の行と青い見出しの帯、真ん中に今の設定を大きく出す白枠、いちばん下に機能を切り替える青いボタンの列
+  // メニュー：列番指定（これで種別・行先が決まる）／サービス（表示器設定・スポット放送）／モニタリング（各車の異常の検知）／故障記録（過去の異常の記録）
+  const PX = 904, PY = 492, PW = 222, PH = 196, SX = PX + 9, SY = PY + 8, SW = PW - 18;
+  el('rect', { x: PX, y: PY, width: PW, height: PH, rx: 6, fill: '#15191d', stroke: '#444' });
+  el('rect', { x: SX, y: SY, width: SW, height: 176, rx: 2, fill: '#0b1230' });
+  el('circle', { cx: PX + PW / 2, cy: PY + PH - 4, r: 2.5, fill: '#2a2f35' });
+  txt(PX + PW / 2, 698, '設定・案内用タッチパネル（縦長）', { 'font-size': 9 });
+  // 列番から種別・行先を呼び出す表（列番と中身は仮の見本）
+  const TRAINS = { '1023': ['各停', '軒屋'], '1024': ['各停', '高島'], '1151': ['各停', '犬塚'], '2101': ['急行', '軒屋'], '2102': ['急行', '奥雲温泉'], '3001': ['快速', '軒屋'], '3002': ['快速', '奥雲温泉'], '5201': ['各停', '蓮木市'], '9001': ['回送', ''] };
+  const CARS = ['3017', '3117', '3217', '3317'];                 // 3017F（4両編成）の車番
+  const ITEMS = ['戸', 'ブレーキ', '主回路', '空調'];
+  const SPOTS = ['遅延', '運転見合わせ', '接続案内', 'マナー'];
+  const ui = { scr: 'retsuban', input: '', train: '1023', sub: 'hyouji', spot: null, spotT: 0, fault: {}, log: [] };
+  const pg = g();
+  let clockT = null;
+  const PT = (x, y, s, o) => el('text', Object.assign({ x, y, 'font-size': 7, fill: '#e8ecf4' }, o || {}), pg, s);
+  const PB = (x, y, w, h, s, fill, on, o) => { const r = el('rect', { x, y, width: w, height: h, rx: 2, fill, stroke: '#9cb8f0', class: on ? 'hit' : '' }, pg);
+    PT(x + w / 2, y + h / 2 + 3, s, Object.assign({ 'text-anchor': 'middle', 'pointer-events': 'none', fill: fill === '#e8ecf4' || fill === '#ffd84a' || fill === '#ffffff' ? '#111' : '#fff' }, o || {}));
+    if (on) r.addEventListener('click', () => { on(); touch(); render(); }); return r; };
+  const hhmm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  function render() {
+    while (pg.firstChild) pg.firstChild.remove();
+    const [kind, dest] = TRAINS[ui.train] || ['', ''];
+    // 状態の行と見出しの帯
+    PT(SX + 4, SY + 9, ui.train + '　' + kind + (dest ? '　' + dest + '行' : ''), { fill: '#8fe0a0' });
+    clockT = PT(SX + SW - 4, SY + 9, '', { fill: '#8fe0a0', 'text-anchor': 'end' });
+    el('rect', { x: SX, y: SY + 13, width: SW, height: 12, fill: '#1f4fb0' }, pg);
+    const TITLE = { retsuban: '列番指定', service: 'サービス', monitor: 'モニタリング', kiroku: '故障記録' };
+    PT(SX + 4, SY + 22, TITLE[ui.scr], { 'font-size': 8 }); PT(SX + SW - 4, SY + 22, '運転士', { 'text-anchor': 'end' });
+    const Y0 = SY + 30;
+    if (ui.scr === 'retsuban') {
+      // 白枠：入力中の列番と、それで決まる種別・行先
+      el('rect', { x: SX + 8, y: Y0, width: SW - 16, height: 34, fill: '#000', stroke: '#fff', 'stroke-width': 1.5 }, pg);
+      const shown = ui.input || ui.train, hit = TRAINS[shown];
+      PT(SX + 14, Y0 + 24, shown.padEnd(4, '_'), { 'font-size': 18, class: 'num', fill: ui.input ? '#ffd84a' : '#fff' });
+      PT(SX + SW - 14, Y0 + 15, hit ? hit[0] : (ui.input.length === 4 ? '該当なし' : ''), { 'font-size': 11, 'text-anchor': 'end', fill: '#fff' });
+      PT(SX + SW - 14, Y0 + 29, hit ? (hit[1] ? hit[1] + ' 行' : '') : '', { 'font-size': 11, 'text-anchor': 'end', fill: '#fff' });
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '訂正', '設定'].forEach((k, n) => { const x = SX + 6 + (n % 6) * 32.5, y = Y0 + 42 + (n / 6 | 0) * 22;
+        const fill = k === '設定' ? '#2e9b4f' : (k === '訂正' ? '#2b62d0' : '#e8ecf4');
+        PB(x, y, 30, 18, k, fill, () => { if (k === '訂正') ui.input = ui.input.slice(0, -1); else if (k === '設定') { if (TRAINS[ui.input]) { ui.train = ui.input; ui.input = ''; } } else if (ui.input.length < 4) ui.input += k; }, { 'font-size': 8 }); });
+      PT(SX + 6, Y0 + 98, '列番を入れて「設定」：種別・行先・停車駅が決まります', { 'font-size': 6.5, fill: '#cfe0ff' });
+    } else if (ui.scr === 'service') {
+      PB(SX + 6, Y0, 92, 16, '表示器設定', ui.sub === 'hyouji' ? '#ffffff' : '#2b62d0', () => { ui.sub = 'hyouji'; });
+      PB(SX + SW - 98, Y0, 92, 16, 'スポット放送', ui.sub === 'spot' ? '#ffffff' : '#2b62d0', () => { ui.sub = 'spot'; });
+      if (ui.sub === 'hyouji') {
+        [['前面', kind + ' ' + dest], ['側面', kind + ' ' + dest], ['車内案内', '位置連動']].forEach(([a, b], n) => { const y = Y0 + 22 + n * 20;
+          el('rect', { x: SX + 6, y, width: SW - 12, height: 17, fill: '#000', stroke: '#556' }, pg);
+          PT(SX + 10, y + 12, a, { 'font-size': 8, fill: '#9fc0ff' }); PT(SX + 56, y + 12, b, { 'font-size': 9, fill: '#ffb340' }); });
+        PB(SX + 6, Y0 + 86, 60, 16, '再表示', '#2b62d0', () => {}); PB(SX + 70, Y0 + 86, 60, 16, '消灯', '#2b62d0', () => {});
+      } else {
+        SPOTS.forEach((k, n) => { const x = SX + 6 + (n % 2) * 97, y = Y0 + 22 + (n / 2 | 0) * 22; PB(x, y, 93, 18, k, ui.spot === k ? '#ffd84a' : '#e8ecf4', () => { ui.spot = k; ui.spotT = 0; }, { 'font-size': 8 }); });
+        PB(SX + 6, Y0 + 70, 93, 18, '再生', '#2e9b4f', () => { if (ui.spot) ui.spotT = Date.now() + 8000; }, { 'font-size': 8 });
+        PB(SX + 103, Y0 + 70, 93, 18, '停止', '#c0392b', () => { ui.spotT = 0; }, { 'font-size': 8 });
+        PT(SX + 6, Y0 + 102, ui.spotT ? '再生中：' + ui.spot + '（マイクを使うとマイクが優先）' : (ui.spot ? '選択中：' + ui.spot : '放送を選んでください'), { 'font-size': 7, fill: '#cfe0ff' });
+      }
+    } else if (ui.scr === 'monitor') {
+      // 編成の図（左が1号車）と、各車の検知項目。項目を押すと試験用に異常を起こし、故障記録に残る
+      CARS.forEach((c, n) => { const x = SX + 40 + n * 40;
+        el('rect', { x, y: Y0, width: 36, height: 14, rx: n === 0 ? 5 : (n === 3 ? 5 : 1), fill: '#1d2d55', stroke: '#9cb8f0' }, pg);
+        PT(x + 18, Y0 + 10, c, { 'text-anchor': 'middle', class: 'num' }); });
+      ITEMS.forEach((it, m) => { const y = Y0 + 20 + m * 19; PT(SX + 4, y + 11, it, { 'font-size': 7.5, fill: '#9fc0ff' });
+        CARS.forEach((c, n) => { const key = c + it, bad = !!ui.fault[key], x = SX + 40 + n * 40;
+          PB(x, y, 36, 16, bad ? '異常' : '正常', bad ? '#c0392b' : '#1f7a3a', () => { ui.fault[key] = !bad; ui.log.unshift([hhmm(new Date()), c, it, bad ? '復帰' : '発生']); ui.log = ui.log.slice(0, 20); }, { 'font-size': 7.5 }); }); });
+      PT(SX + 4, Y0 + 104, '項目を押すと試験用に異常を起こします', { 'font-size': 6.5, fill: '#cfe0ff' });
+    } else {
+      el('rect', { x: SX + 4, y: Y0, width: SW - 8, height: 12, fill: '#1d2d55' }, pg);
+      [['時刻', 8], ['車番', 48], ['項目', 88], ['状態', 150]].forEach(([s, dx]) => PT(SX + dx, Y0 + 9, s, { fill: '#9fc0ff' }));
+      if (!ui.log.length) PT(SX + SW / 2, Y0 + 40, '記録はありません', { 'text-anchor': 'middle', 'font-size': 9, fill: '#cfe0ff' });
+      ui.log.slice(0, 7).forEach((r, n) => { const y = Y0 + 24 + n * 13; [[r[0], 8], [r[1], 48], [r[2], 88], [r[3], 150]].forEach(([s, dx]) => PT(SX + dx, y, s, { fill: r[3] === '発生' ? '#ff8a80' : '#e8ecf4', class: dx === 8 || dx === 48 ? 'num' : '' })); });
+    }
+    // いちばん下：機能を切り替える青いボタンの列
+    [['retsuban', '列番指定'], ['service', 'サービス'], ['monitor', 'モニタリング'], ['kiroku', '故障記録']].forEach(([k, s], n) => {
+      const w = (SW - 10) / 4; PB(SX + 2 + n * (w + 2), SY + 154, w, 18, s, ui.scr === k ? '#ffffff' : '#2b62d0', () => { ui.scr = k; }, { 'font-size': 7.5 }); });
+  }
+  render();
+
+  into(cabG);
+  /* ---------------- 机 ---------------- */
+  el('path', { d: 'M206 700 L1220 700 L1236 864 L190 864 Z', fill: 'url(#deskg)', stroke: C('edge') });   // 天板
+  el('path', { d: 'M190 864 L1236 864 L1240 900 L186 900 Z', fill: '#1c2229', stroke: C('edge') });        // 手前の面（運転士の膝の前の縦の面）
+
+  // マスコン（左手のワンハンドル。奥＝ブレーキ・手前＝力行）
+  const HP = ['非常', 'B6', 'B5', 'B4', 'B3', 'B2', 'B1', 'N', 'P1', 'P2', 'P3'];
+  const hcol = s => s === 'N' ? C('white') : (s[0] === 'P' ? C('blue') : (s === '非常' ? C('red') : C('amber')));
+  const MX = 380, MY0 = 728, MSTEP = 12.2;
+  // 形は JR東日本E233系のマスコン（写真：黒い台に白枠、枠の中の左が溝・右が目盛。赤＝非常、白＝ブレーキ・力行、緑＝N。目盛の右の白い帯に B・切・P）
+  const mg = g();
+  el('rect', { x: MX - 70, y: 700, width: 140, height: 161, rx: 5, fill: '#0c0d0f', stroke: '#4b5258' }, mg);
+  [[-64, 706], [64, 706], [-64, 855], [64, 855]].forEach(([dx, y]) => el('circle', { cx: MX + dx, cy: y, r: 2.2, fill: '#8d9297', stroke: '#333', 'stroke-width': .6 }, mg));
+  el('rect', { x: MX - 12, y: MY0 - 9, width: 78, height: MSTEP * 10 + 18, rx: 2, fill: '#08090a', stroke: '#e8eaec', 'stroke-width': 1.4 }, mg);
+  el('rect', { x: MX - 8, y: MY0 - 6, width: 16, height: MSTEP * 10 + 12, rx: 3, fill: '#000', stroke: '#2a2d31' }, mg);            // 溝
+  el('rect', { x: MX + 52, y: MY0 - 8.3, width: 13.3, height: MSTEP * 10 + 16.6, fill: '#e8eaec' }, mg);                          // 白い帯
+  [['B', 3.5], ['切', 7], ['P', 9]].forEach(([t, k]) => el('text', { x: MX + 58.7, y: MY0 + k * MSTEP + 3, 'text-anchor': 'middle', 'font-size': 8, 'font-weight': 700, fill: '#111' }, mg, t));
+  HP.forEach((s, i) => { const y = MY0 + i * MSTEP; const em = s === '非常', n = s === 'N'; const c = em ? '#ef3b2d' : (n ? '#35d04a' : '#f1f2f3');
+    el('rect', { x: MX + 13, y: y - (em || n ? 4 : 2), width: 16, height: em || n ? 8 : 4, fill: c }, mg);
+    el('text', { x: MX + 32, y: y + 3, 'font-size': 8, fill: c }, mg, s);
+    const hit = el('rect', { x: MX - 70, y: y - MSTEP / 2, width: 140, height: MSTEP, fill: 'transparent', class: 'hit' }, mg); hit.addEventListener('click', () => setHandle(i)); });
+  // 握り（運転士の後ろ上から見た形。軸の根元が目盛の位置を指す）
+  const knob = g(mg, { 'pointer-events': 'none' });
+  {
+    const grad = (id, dir, st) => { const l = el('linearGradient', Object.assign({ id, x1: 0, y1: 0 }, dir), defs); st.forEach(([o, c]) => el('stop', { offset: o, 'stop-color': c }, l)); };
+    grad('mkHead', { x2: 0, y2: 1 }, [[0, '#4b4f54'], [.3, '#24272a'], [1, '#08090a']]); grad('mkStem', { x2: 1, y2: 0 }, [[0, '#55595d'], [.35, '#c3c7ca'], [.7, '#85898d'], [1, '#3c3f43']]); grad('mkTip', { x2: 0, y2: 1 }, [[0, '#f0f1f2'], [.5, '#a9adb1'], [1, '#5a5e62']]);
+    el('ellipse', { cx: MX, cy: 2, rx: 10, ry: 4, fill: '#000' }, knob);
+    el('path', { d: `M${MX - 7} 2 L${MX - 8} -12 L${MX + 8} -12 L${MX + 7} 2 Q${MX} 6 ${MX - 7} 2 Z`, fill: 'url(#mkStem)', stroke: '#222', 'stroke-width': .6 }, knob);   // 銀色の軸
+    el('path', { d: `M${MX - 18} -26 L${MX + 8} -26 L${MX + 11} -15 L${MX + 9} -8 L${MX - 9} -8 L${MX - 20} -15 Z`, fill: '#131518', stroke: '#000' }, knob);             // 頭の根元
+    el('rect', { x: MX + 2, y: -27, width: 19, height: 13, rx: 2, fill: 'url(#mkHead)', stroke: '#000' }, knob);                                                              // 右の細い筒
+    el('rect', { x: MX + 21, y: -25.5, width: 8, height: 10, rx: 1.5, fill: 'url(#mkTip)', stroke: '#444', 'stroke-width': .6 }, knob);                                        // 銀のつまみ
+    [23, 25, 27].forEach(dx => el('line', { x1: MX + dx, x2: MX + dx, y1: -25, y2: -16, stroke: '#6c7074', 'stroke-width': .7 }, knob));
+    el('rect', { x: MX - 52, y: -29, width: 58, height: 20, rx: 8, fill: 'url(#mkHead)', stroke: '#000' }, knob);                                                              // 太い握り
+    el('rect', { x: MX - 46, y: -26.5, width: 46, height: 2.5, rx: 1.2, fill: '#fff', opacity: .18 }, knob);
+  }
+  el('text', { x: MX - 64, y: MY0 + 4, 'font-size': 9, fill: C('sub') }, null, '奥');
+  el('text', { x: MX - 64, y: MY0 + MSTEP * 10 - 4, 'font-size': 9, fill: C('sub') }, null, '手前');
+  txt(323, 780, 'マスコン', { 'font-size': 10, 'writing-mode': 'vertical-rl' });   // 名札はマスコンの台の左の縁に縦書き
+
+  // EB確認ボタン（机の幅のまん中。マスコンと右手グリップの間。カバーなし）
+  el('rect', { x: 687, y: 742, width: 52, height: 52, rx: 5, fill: '#2a2d31', stroke: '#555' });                 // 枠
+  const ebB = el('rect', { x: 693, y: 748, width: 40, height: 40, rx: 3, fill: '#ff8a1e', stroke: '#a54d00', 'stroke-width': 2, class: 'hit' });
+  el('rect', { x: 696, y: 751, width: 34, height: 6, rx: 2, fill: '#fff', opacity: .25, 'pointer-events': 'none' });   // つや
+  txt(713, 772, 'EB確認', { 'font-size': 11, fill: '#1a1a1a', 'font-weight': 700, 'pointer-events': 'none' });
+  txt(713, 806, 'EB確認ボタン（カバーなし）', { 'font-size': 9 });
+  ebB.addEventListener('click', () => { st.ebT = 0; st.ebWarn = false; });
+
+  into(g(cabG, { transform: 'translate(-556 30)' }));
+  // 逆転器（マスコンの左。前・切・後。形は仮。図は写真の机の中ほどの位置で描いて左へずらす）
+  const REV = ['前', '切', '後']; let rev = 0;
+  el('rect', { x: 796, y: 708, width: 56, height: 70, rx: 4, fill: '#1e242b', stroke: '#555' });
+  REV.forEach((s, i) => el('text', { x: 836, y: 724 + i * 22, 'font-size': 11, fill: C('ink') }, null, s));
+  el('rect', { x: 812, y: 714, width: 6, height: 56, rx: 3, fill: '#0d0f10' });
+  const revKnob = el('circle', { cx: 815, cy: 720, r: 9, fill: '#2a2d31', stroke: '#999', 'stroke-width': 2 });
+  el('rect', { x: 796, y: 708, width: 56, height: 70, fill: 'transparent', class: 'hit' }).addEventListener('click', () => { rev = (rev + 1) % 3; touch(); });
+  txt(824, 792, '逆転器（仮）', { 'font-size': 9 });
+
+  into(g(cabG, { transform: 'translate(-70 0)' }));
+  // 右手のグリップ（JR東日本E233系の運転台の写真の形：太く丸い黒い横棒を、右寄りの太い脚1本で机から支える）
+  {
+    const gb = el('linearGradient', { id: 'gripBar', x1: 0, y1: 0, x2: 0, y2: 1 }, defs); [[0, '#4a4e53'], [.25, '#2c2f33'], [1, '#0e1012']].forEach(([o, c]) => el('stop', { offset: o, 'stop-color': c }, gb));
+    const gp = el('linearGradient', { id: 'gripPost', x1: 0, y1: 0, x2: 1, y2: 0 }, defs); [[0, '#0d0f11'], [.25, '#2a2d31'], [.75, '#1b1e21'], [1, '#0a0b0d']].forEach(([o, c]) => el('stop', { offset: o, 'stop-color': c }, gp));
+    el('ellipse', { cx: 1034, cy: 834, rx: 30, ry: 5, fill: '#000', opacity: .45 });                                          // 机に落ちる影
+    el('path', { d: 'M1013 800 L1012 827 Q1011 832 1006 835 L1062 835 Q1057 832 1056 827 L1055 800 Z', fill: 'url(#gripPost)', stroke: '#000' });   // 脚（裾が少し広がる）
+    el('rect', { x: 944, y: 780, width: 120, height: 26, rx: 9, fill: 'url(#gripBar)', stroke: '#000' });                        // 横棒
+    el('path', { d: 'M952 781 Q948 793 952 805', fill: 'none', stroke: '#000', opacity: .7 });                                 // 左の端の継ぎ目
+    el('rect', { x: 956, y: 783, width: 98, height: 3, rx: 1.5, fill: '#fff', opacity: .16 });                                 // つや
+  }
+  txt(976, 824, '右手のグリップ', { 'font-size': 9 });
+
+  // 戸扱いボタン（机の手前の面。左側・右側の三つずつ。割り当ては仮）
+  function doorGroup(xs, side) { const cols = ['#d9dde0', '#c0392b', '#1a1a1a'], names = ['閉', '開', '再開閉'];
+    xs.forEach((x, i) => { const b = el('circle', { cx: x, cy: 877, r: 9, fill: cols[i], stroke: '#888', 'stroke-width': 2, class: 'hit' }); txt(x, 896, names[i], { 'font-size': 7.5 });
+      b.addEventListener('click', () => doorOp(names[i])); });
+    txt(side === '左側' ? xs[0] - 22 : xs[0] + 22, 880, side, { 'font-size': 8 }); }
+  doorGroup([593, 647, 700], '左側'); doorGroup([1021, 965, 912], '右側');
+
+  // 車内放送のハンドマイク（グリップより前方の卓上。傾斜ホルダー）
+  el('path', { d: 'M1090 724 L1196 724 L1204 706 L1082 706 Z', fill: '#2a2e32', stroke: C('edge') });
+  el('rect', { x: 1100, y: 709, width: 40, height: 12, rx: 4, fill: '#111' });
+  el('rect', { x: 1144, y: 711, width: 8, height: 8, rx: 2, fill: '#555' });
+  txt(1143, 740, '車内放送ハンドマイク', { 'font-size': 9 });
+
+  // 保安非常復帰ボタン（グリップの奥。透明カバー・奥開き。色は警告色・具体色は未定）
+  el('rect', { x: 969, y: 704, width: 72, height: 62, rx: 8, fill: '#1e242b', stroke: C('edge') });
+  const rcov = el('rect', { x: 977, y: 709, width: 56, height: 52, rx: 6, fill: 'rgba(200,230,255,.18)', stroke: 'rgba(200,230,255,.6)' });
+  const rbtn = el('circle', { cx: 1005, cy: 735, r: 19, fill: C('warn'), stroke: '#7a5f00', 'stroke-width': 3, class: 'hit' });
+  txt(1005, 733, '保安非常', { 'font-size': 8, fill: '#222', 'pointer-events': 'none' }); txt(1005, 744, '復帰', { 'font-size': 8, fill: '#222', 'pointer-events': 'none' });
+  txt(962, 731, '保安非常復帰', { 'font-size': 8, 'text-anchor': 'end' }); txt(962, 743, '（透明カバー', { 'font-size': 8, 'text-anchor': 'end' }); txt(962, 755, '・奥開き）', { 'font-size': 8, 'text-anchor': 'end' });
+  rbtn.addEventListener('click', () => { if (st.v < 0.1 && st.handle >= 1 && st.handle <= 6 && st.emerg) { st.emerg = false; st.ebT = 0; st.ebWarn = false; } });
+
+  // 発車予告ボタン（机の手前の面、左右の戸扱いボタンの中間。犬電での扱いは未定）
+  el('circle', { cx: 806, cy: 877, r: 9, fill: '#e0c020', stroke: '#777', 'stroke-width': 2 });
+  txt(806, 896, '発車予告（仮）', { 'font-size': 7.5 });
+
+  into(null);
+  /* ---------------- 左の壁：スイッチ・架線電圧計・列車無線の受話器（図は右の壁の位置で描いて左へずらす） ---------------- */
+  into(g(svg, { transform: 'translate(-1240 0)' }));
+  el('rect', { x: 1248, y: 24, width: 140, height: 96, rx: 4, fill: '#d5d8d4', stroke: '#888' });
+  el('rect', { x: 1290, y: 32, width: 56, height: 22, rx: 3, fill: '#888' });
+  [['雨天', 1280], ['遅速', 1356]].forEach(([s, x]) => { el('rect', { x: x - 16, y: 76, width: 32, height: 18, rx: 2, fill: '#fff', stroke: '#555' }); txt(x, 89, s, { 'font-size': 9, fill: '#222' }); });
+  el('rect', { x: 1244, y: 20, width: 148, height: 104, rx: 6, class: 'tbd' });
+  txt(1318, 140, 'スイッチ（用途未定・仮）', { 'font-size': 9, fill: '#d8dcd6' });
+  el('rect', { x: 1258, y: 160, width: 100, height: 120, rx: 6, fill: '#c9ccc8', stroke: '#888' });
+  const VM = gauge(1308, 220, 38, { min: 0, max: 2000, major: 500, minor: 100, unit: 'kV', unitY: 0.78, fs: 9, tick: 9, numR: 25, bezel: 5, fmt: v => (v / 1000).toFixed(1).replace('.0', ''), zone: [[1000, 1800, '#2e8b57']] });
+  txt(1308, 296, '架線電圧計（仮）', { 'font-size': 9, fill: '#d8dcd6' });
+  el('rect', { x: 1262, y: 312, width: 84, height: 196, rx: 8, fill: '#c9ccc8', stroke: '#888' });
+  el('rect', { x: 1276, y: 322, width: 52, height: 150, rx: 14, fill: '#2a2d31' });
+  txt(1304, 488, '列車無線', { 'font-size': 10, fill: '#222' }); txt(1304, 501, '受話器', { 'font-size': 10, fill: '#222' });
+  into(null);
+
+  /* ---------------- 音：vvvf_engine.js のエンジンを、運転台の速度と力行・ブレーキで鳴らす ---------------- */
+  // エンジンは自分で速度を計算するので、control の前後で運転台の値に差し替える（エンジン本体は変えない）。toString で AudioWorklet に渡すため、この関数の中だけで閉じている
+  function cabFactory(Engine) {
+    return class extends Engine {
+      constructor(sr) { super(sr); this.ex = { v: 0, a: 0, n: 0, age: 9 }; this.ev = 0; }
+      drive(m) { this.ex = { v: m.v, a: m.a, n: m.n, age: 0 }; }
+      control(dt) {
+        const x = this.ex; x.age += dt;
+        if (x.age < 0.15) x.v = Math.max(0, x.v + x.a * dt);             // 画面の更新（約60回/秒）の間は加速度で補う
+        this.ev += (x.v - this.ev) * Math.min(1, dt / 0.06); if (x.v <= 0 && this.ev < 0.02) this.ev = 0;
+        this.v = this.ev; this.notch = x.age > 0.5 ? 0 : x.n;            // 画面が止まったら（別のタブなど）惰行の音にする
+        super.control(dt); this.v = this.ev;
+      }
+      msg(m) { if (m.t === 'drive') this.drive(m); else if (m.t === 'preset') this.setPreset(m.v); else if (m.t === 'inv') this.invUser = m.v; else if (m.t === 'tone') this.setTone(m.v); else if (m.t === 'noise') this.noise = m.v; else if (m.t === 'roll') this.roll = m.v; }
+    };
+  }
+  const SND = { on: true, ctx: null, send: null, gain: null, vol: 0.85, inv: 1, preset: 'inu3000a', st: null, lib: typeof vvvfFactory === 'function' ? vvvfFactory() : null };
+  const SND_TONE = { model: 0, hp: 80, lp: 1960, eq: [[600, 0.8, 7], [2150, 3, -5], [2900, 1.5, 6]], gain: 1 };   // sound.html の「車内」と同じ（残響24%・歯車音100%・転動音16%）
+  const SND_MODE = { async: '非同期', dip: '非同期・ダイポーラ', uni: '非同期・ユニポーラ', w3: '広域3パルス', p3l: '3パルス', p3u: '3パルス', p1: '1パルス', p1l: '1パルス', h9: '9パルス', h5: '5パルス' };
+  const sndPre = document.getElementById('sndpre'), sndPw = document.getElementById('sndpw'), sndMode = document.getElementById('sndmode'), sndNote = document.getElementById('sndnote');
+  function sndLabel() { sndPw.textContent = SND.on ? '音を止める' : '音を出す'; sndPw.setAttribute('aria-pressed', String(SND.on)); }
+  function sndStart() {
+    if (!SND.on || !SND.lib) return;
+    if (SND.ctx) { if (SND.ctx.state !== 'running') SND.ctx.resume().catch(() => {}); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { sndNote.textContent = 'このブラウザは Web Audio に対応していないため、音を出せません。'; return; }
+    const ctx = SND.ctx = new AC(); ctx.resume().catch(() => {});
+    const bus = ctx.createGain(), gain = SND.gain = ctx.createGain(); gain.gain.value = SND.vol; bus.connect(gain); gain.connect(ctx.destination);
+    // 残響：減衰するノイズを車内の響きの代わりにする（sound.html と同じ）
+    const len = Math.floor(ctx.sampleRate * 0.45), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let z = 0, sum = 0; for (let i = 0; i < len; i++) { z += ((Math.random() * 2 - 1) - z) * 0.35; d[i] = z * Math.exp(-i / (ctx.sampleRate * 0.085)); sum += d[i] * d[i]; } const n = 1 / Math.sqrt(sum); for (let i = 0; i < len; i++) d[i] *= n; }
+    const conv = ctx.createConvolver(); conv.normalize = false; conv.buffer = ir; const wet = ctx.createGain(); wet.gain.value = 0.24 * 1.6; bus.connect(conv); conv.connect(wet); wet.connect(gain);
+    const ready = (node, send) => { node.connect(bus); SND.node = node; SND.send = send; send({ t: 'preset', v: SND.preset }); send({ t: 'tone', v: SND_TONE }); send({ t: 'noise', v: 1 }); send({ t: 'roll', v: 0.16 }); send({ t: 'inv', v: SND.inv }); };
+    const fallback = () => {   // AudioWorklet が使えないときは、画面と同じスレッドで合成する
+      const eng = new (cabFactory(SND.lib.Engine))(ctx.sampleRate), sp = ctx.createScriptProcessor(2048, 1, 2);
+      sp.onaudioprocess = e => { eng.process(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)); SND.st = eng.state(); };
+      ready(sp, m => eng.msg(m));
+    };
+    if (!ctx.audioWorklet) { fallback(); return; }
+    const code = 'var E=(' + cabFactory.toString() + ')((' + vvvfFactory.toString() + ')().Engine);' +
+      'class P extends AudioWorkletProcessor{constructor(){super();var e=this.e=new E(sampleRate);this.c=0;this.port.onmessage=function(ev){e.msg(ev.data);};}' +
+      'process(i,o){var b=o[0];this.e.process(b[0],b[1]||b[0]);if(++this.c>=24){this.c=0;this.port.postMessage(this.e.state());}return true;}}registerProcessor("cabvvvf",P);';
+    const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+    ctx.audioWorklet.addModule(url).then(() => {
+      const node = new AudioWorkletNode(ctx, 'cabvvvf', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+      node.port.onmessage = e => { SND.st = e.data; };
+      ready(node, m => node.port.postMessage(m));
+    }).catch(fallback);
+  }
+  // n は段（力行 0〜3・ブレーキ 0〜−6。小数でもよい）、a は車両の加速度（km/h/s）
+  function sndDrive(v, a, n) {
+    if (SND.send) SND.send({ t: 'drive', v, a, n });
+    const s = SND.on && SND.ctx && SND.ctx.state === 'running' ? SND.st : null;
+    sndMode.textContent = !s ? '―' : (s.mode === 'off' ? (v > 0.05 ? '惰行' : '停止') : (SND_MODE[s.mode] || s.mode.replace(/^[a-z]+(\d+)$/, '$1パルス')) + '　' + Math.round(s.fc) + 'Hz');
+  }
+  // 回生が効かなくなる速度（系列ごと。全電気ブレーキの系列は停止の直前まで）
+  const regenCut = () => { const q = SND.lib && SND.lib.PRESETS[SND.preset]; return q && q.stop.type !== 'cut' ? 0.3 : (q ? q.stop.kmh : 4); };
+  // 車種。運転台の種類（指針式・グラス）も、ここで決まる
+  const CARSEL = { inu3000a: ['3000系 前期', 'an'], inu3000b: ['3000系 後期', 'an'], inu4000: ['4000系', 'an'], inu5000: ['5000系 1次車', 'gl'], inu5000n2: ['5000系 2次車', 'gl'], inu5000n3: ['5000系 3次車', 'gl'] };
+  [['an', '指針式'], ['gl', 'グラスコックピット']].forEach(([m, name]) => { const og = document.createElement('optgroup'); og.label = name; for (const id in CARSEL) if (CARSEL[id][1] === m) { const o = document.createElement('option'); o.value = id; o.textContent = CARSEL[id][0]; og.appendChild(o); } sndPre.appendChild(og); });
+  function setCar(id) { SND.preset = id; sndPre.value = id; if (SND.send) SND.send({ t: 'preset', v: id }); if (gs.mode !== CARSEL[id][1]) setMode(CARSEL[id][1]); try { history.replaceState(null, '', '#' + id); } catch (e) { /* 保存できない場所では、開き方だけ変わらない */ } }
+  if (!SND.lib) { sndPw.disabled = true; sndNote.textContent = '音のエンジン（vvvf_engine.js）を読み込めないため、音を出せません。'; }
+  sndPre.addEventListener('change', () => setCar(sndPre.value));
+  sndPw.addEventListener('click', () => { SND.on = !SND.on; sndLabel(); if (SND.on) sndStart(); else if (SND.ctx) SND.ctx.suspend().catch(() => {}); });
+  document.getElementById('sndvol').addEventListener('input', e => { SND.vol = e.target.value / 100; if (SND.gain) SND.gain.gain.value = SND.vol; });
+  document.getElementById('sndinv').addEventListener('input', e => { SND.inv = e.target.value / 100; document.getElementById('sndinvv').textContent = e.target.value + '%'; if (SND.send) SND.send({ t: 'inv', v: SND.inv }); });
+  document.addEventListener('visibilitychange', () => { if (!SND.ctx) return; if (document.hidden) SND.ctx.suspend().catch(() => {}); else if (SND.on) SND.ctx.resume().catch(() => {}); });   // 別のタブにいる間は止める
+
+  /* ---------------- グラスコックピット：2枚の画面（メイン＝計器・ATC、サブ＝運転支援） ---------------- */
+  const GL = (function () {
+    // 採用ダイヤ（案M）の急行 3017 軒屋 → 犬塚。[駅, キロ程, 着（秒）, 発・通過（秒）, 停車]
+    const ST = [
+      ['軒屋', 0.0, null, 36165, 1], ['土佐浜', 0.7, 36225, 36255, 1], ['大手通', 1.4, 36315, 36345, 1], ['裏町', 2.3, 36420, 36450, 1],
+      ['高砂町', 3.2, 36525, 36555, 1], ['千代町', 4.0, 36630, 36660, 1], ['境橋', 5.0, 36735, 36765, 1], ['新犬村', 6.2, 36855, 36915, 1],
+      ['船場町', 7.0, null, 36964, 0], ['錦町', 7.9, null, 36994, 0], ['羅丹庵', 8.8, null, 37024, 0], ['学院前', 9.8, 37080, 37125, 1],
+      ['瑞法院', 11.1, null, 37186, 0], ['本位堂', 12.6, null, 37232, 0], ['城見台', 14.2, null, 37282, 0], ['就島', 16.2, 37365, 37410, 1],
+      ['高島公園', 17.7, null, 37480, 0], ['高島', 19.5, 37560, 37605, 1], ['西高島', 21.5, null, 37691, 0], ['吹上台', 22.8, 37755, 37785, 1],
+      ['朝日台', 24.5, 37890, 37920, 1], ['岩瀬', 26.6, null, 38007, 0], ['秋田台', 28.4, 38085, 38130, 1], ['院庄', 30.8, 38250, 38280, 1],
+      ['三宅', 32.7, 38385, 38415, 1], ['戌居', 36.0, 38565, 38595, 1], ['狛野', 38.0, 38700, 38730, 1], ['新狛野', 39.1, 38805, 38850, 1],
+      ['北川津', 41.1, 38955, 38985, 1], ['星野', 42.6, 39075, 39105, 1], ['犬塚', 44.5, 39210, null, 1]];
+    const TRAIN = { no: '3017', kind: '急行', dest: '犬塚', kc: '#246BA3' };   // 種別の色は公開しているダイヤのページと同じ
+    const W = 1280, H = 720, COAL = '#35383B', TAN = '#B89A82', CREAM = '#F5F1E9', SUB = '#A9A7A2', OFF = '#1E2022', GREEN = '#4FE07A', YEL = '#FFD83A', RED = '#FF4B3E', AMB = '#FFA62B', BLUE = '#5FB4FF';
+    const R = (x, y, w, hh, f, o) => `<rect x="${x}" y="${y}" width="${w}" height="${hh}" fill="${f}"${o ? ' ' + o : ''}/>`;
+    const T = (x, y, s, z, f, o) => `<text x="${x}" y="${y}" font-size="${z}" fill="${f || CREAM}"${o ? ' ' + o : ''}>${s}</text>`;
+    const mid = 'text-anchor="middle"', end = 'text-anchor="end"', bold = 'font-weight="700"', num = 'class="n" font-weight="600"';
+    const pol = (cx, cy, r, a) => [(cx + r * Math.cos(a * Math.PI / 180)).toFixed(1), (cy + r * Math.sin(a * Math.PI / 180)).toFixed(1)];
+    const arc = (cx, cy, r, a0, a1) => { const [x0, y0] = pol(cx, cy, r, a0), [x1, y1] = pol(cx, cy, r, a1); return `M${x0} ${y0} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+    const hms = t => [t / 3600 | 0, (t % 3600) / 60 | 0, t % 60].map((x, i) => i ? String(x).padStart(2, '0') : x).join(':');
+    const hm = t => hms(t).replace(/:00$/, '');
+    const dist = km => { const m = Math.max(0, Math.round(km * 1000)); return m >= 3000 ? [(m / 1000).toFixed(1), 'km'] : [String(Math.round(m / 10) * 10 >= 100 ? Math.round(m / 10) * 10 : m).replace(/(\d)(\d{3})$/, '$1,$2'), 'm']; };
+    const delayTxt = d => Math.abs(d) < 5 ? '定時' : d < 0 ? `${-d}秒早い` : (d >= 60 ? `${d / 60 | 0}分${d % 60 ? d % 60 + '秒' : ''}遅れ` : `${d}秒遅れ`);
+
+    function head(d, small) {
+      let o = R(0, 0, W, 60, COAL) + R(0, 60, W, 4, TAN);
+      if (d.yard) o += T(24, 41, '構内', 28, CREAM, bold);
+      else o += R(20, 10, 88, 40, TRAIN.kc, 'rx="4"') + T(64, 40, TRAIN.kind, 28, '#fff', mid + ' ' + bold) + T(126, 41, TRAIN.dest, 30, CREAM, bold);
+      o += T(d.yard ? 110 : 208, 40, '列番', 18, SUB) + T(d.yard ? 154 : 252, 41, TRAIN.no, 30, CREAM, num);
+      o += T(W - 20, 43, hms(d.t), 38, CREAM, end + ' ' + num);
+      return o + (small ? T(W - 190, 40, small, 18, SUB, end) : '');
+    }
+    /* ---------------- 計器・ATC の画面 ---------------- */
+    function instruments(d) {
+      const bo = (Date.now() / 500 | 0) % 2 === 0;
+      let o = '';   // 見出しは出さない（本人の指示）。時刻・種別・行先はサブ画面に出る
+      // 注意の帯：左は保安装置、右は踏切（独立）。保安ブレーキがかかっている間は出さない（表示灯で示す。本人の指示）
+      if (d.al) o += R(20, 12, 800, 52, AMB, 'rx="4"') + R(20, 12, 110, 52, '#000', 'rx="4" opacity=".22"') + T(75, 47, d.al[0], 28, '#000', mid + ' ' + bold) + T(150, 47, d.al[1], 26, '#000', bold);
+      if (d.al2) o += R(836, 12, 424, 52, RED, 'rx="4"') + T(1048, 47, d.al2, 28, '#000', mid + ' ' + bold);
+      // ハンドル位置（上が奥＝非常、下が手前＝力行。マスコンの動きと同じ向き）
+      o += T(1256, 94, 'ハンドル位置', 18, SUB, end);
+      // 今の段までを全部点ける（P3 なら P1〜P3、B4 なら B1〜B4、非常なら B1〜B6 と非常。N は N だけ）
+      const hi = HP.indexOf(d.hd), hn = HP.indexOf('N');
+      HP.forEach((s, i) => { const y = 104 + i * 40, on = hi === hn ? i === hn : hi > hn ? i > hn && i <= hi : i < hn && i >= hi, c = s === 'N' ? CREAM : s[0] === 'P' ? BLUE : s === '非常' ? RED : AMB;
+        o += R(1144, y, 112, 35, on ? c : OFF, 'rx="3"') + T(1200, y + 26, s, 24, on ? '#000' : '#8b8d8f', mid + (on ? ' ' + bold : '')); });
+      // 速度計：外周の点（5km/hごと）は指針式の運転台と同じ。許容速度の点が緑の点灯、低い予告速度の点が黄の点滅
+      const cx = 766, cy = 341, r = 240, A0 = 135, SW = 270, VM = 140, ang = v => A0 + SW * v / VM, yk = d.next != null && d.next < d.allow, over = d.v > d.allow + 0.5;
+      for (let v = 0; v <= VM; v += 5) { const [x, y] = pol(cx, cy, r + 20, ang(v)), al = v === d.allow || d.test, nx = !d.test && yk && v === d.next; o += `<circle cx="${x}" cy="${y}" r="${al || nx ? 11 : 6}" fill="${nx ? OFF : al ? GREEN : OFF}"/>` + (nx && bo ? `<circle cx="${x}" cy="${y}" r="11" fill="${YEL}"/>` : ''); }
+      for (let v = 0; v <= VM; v += 5) { const maj = v % 20 === 0, mdl = v % 10 === 0, [x0, y0] = pol(cx, cy, r + 4, ang(v)), [x1, y1] = pol(cx, cy, r - (maj ? 26 : mdl ? 16 : 9), ang(v)); o += `<path d="M${x0} ${y0}L${x1} ${y1}" stroke="${CREAM}" stroke-width="${maj ? 4 : 2}"/>`; if (maj) { const [x, y] = pol(cx, cy, r - 54, ang(v)); o += T(x, +y + 12, v, 36, CREAM, mid + ' ' + num); } }
+      o += `<path d="M-7 20L-4 -${r - 22}L4 -${r - 22}L7 20Z" fill="${CREAM}" transform="translate(${cx} ${cy}) rotate(${ang(d.v) + 90})"/><circle cx="${cx}" cy="${cy}" r="88" fill="#000" stroke="${over ? RED : COAL}" stroke-width="5"/>`;
+      o += T(cx, cy + 30, Math.round(d.v), 104, over ? RED : CREAM, mid + ' ' + num) + T(cx, cy + 63, 'km/h', 20, SUB, mid);
+      // 許容速度・予告速度：速度のデジタル表示の下に、指針式と同じ一つの表示器（数字は7セグメントにしない。本人の指示）。許容は緑の点灯、低い予告があるときは予告の数字だけ黄で点滅し、「予告」の文字は点けたまま
+      const lN = yk || d.test, lA = !yk || d.test;
+      o += R(cx - 84, 442, 168, 100, '#0a0a0a', 'rx="6" stroke="#555" stroke-width="2"') + T(cx - 42, 472, '許容', 26, lA ? GREEN : '#3a3c3e', mid) + T(cx + 42, 472, '予告', 26, lN ? YEL : '#3a3c3e', mid);
+      if (d.test || !yk || bo) o += T(cx, 534, d.test ? 888 : yk ? d.next : d.allow, 70, yk && !d.test ? YEL : GREEN, mid + ' ' + num);
+      // 圧力（MPa）。MR は赤、BC は白（圧力計の標準の色）。左端（本人の指示でハンドル位置と入れ替え）
+      o += T(24, 94, '圧力', 18, SUB) + T(222, 94, 'MPa', 18, SUB, end);
+      const PY = 506, PH = 372; for (let i = 0; i <= 10; i++) { const y = PY - PH * i / 10; o += `<path d="M${i % 2 ? 112 : 106} ${y}H${i % 2 ? 134 : 140}" stroke="${CREAM}" stroke-width="2"/>`; if (i % 2 === 0) o += T(123, y - 5, (i / 10).toFixed(1), 18, SUB, mid + ' ' + num); }
+      [['MR', 30, d.mr, RED], ['BC', 152, d.bc, '#fff']].forEach(([n, x, v, c]) => { o += R(x, PY - PH, 64, PH, OFF) + R(x, PY - PH * v, 64, PH * v, c) + T(x + 32, 126, n, 18, CREAM, mid + ' ' + bold) + T(x + 32, 538, v.toFixed(2), 30, CREAM, mid + ' ' + num); });
+      // モーター電流（縦。中央が0、上が力行・下が回生。色はハンドル位置の力行・ブレーキと同じ。値は仮）
+      const IM = 300, I0 = PY - PH / 2, iy = v => I0 - PH / 2 * Math.max(-1, Math.min(1, v / IM)), im = d.mot;
+      o += T(250, 94, 'モーター電流', 18, SUB) + T(384, 94, 'A', 18, SUB, end);
+      for (let v = -IM; v <= IM; v += 50) { const M = v % 100 === 0, y = iy(v); o += `<path d="M${M ? 300 : 306} ${y}H316" stroke="${CREAM}" stroke-width="2"/>`; if (M) o += T(294, y + 6, v > 0 ? '+' + v : v < 0 ? '−' + -v : '0', 18, SUB, end + ' ' + num); }
+      o += R(320, PY - PH, 64, PH, OFF) + (im ? R(320, Math.min(I0, iy(im)), 64, Math.abs(iy(im) - I0), im > 0 ? BLUE : AMB) : '') + `<path d="M316 ${I0}H388" stroke="${CREAM}" stroke-width="3"/>` + T(352, 126, im > 5 ? '力行' : im < -5 ? '回生' : '', 18, CREAM, mid + ' ' + bold) + T(352, 538, Math.round(Math.abs(im) / 5) * 5, 30, CREAM, mid + ' ' + num);
+      // 表示灯（指針式の運転台と同じ並び）。戸閉は時計の下の灯に出す（本人の指示）
+      const LP = [['ATC', GREEN], ['構内', CREAM], ['ORP', AMB], ['接近', AMB], ['ブレーキ', RED], ['非常', RED], ['EB', RED], ['ATC故障', RED], ['踏切支障', RED], ['回生', CREAM], ['TASC切', CREAM], ['TASC制御', AMB]];
+      LP.forEach(([s, c], i) => { const x = 24 + (i % 6) * 207, y = 558 + (i / 6 | 0) * 44, on = d.test || d.on.includes(s); o += R(x, y, 199, 40, on ? c : OFF, 'rx="3"') + T(x + 99.5, y + 29, s, 25, on ? '#000' : '#6f7173', mid + (on ? ' ' + bold : '')); });
+      return o;
+    }
+
+    /* 運転支援 */
+    function support(d) {
+      let o = head(d);
+      const last = ST[ST.length - 1][1], ahead = d.yard ? [] : ST.filter(s => s[1] > d.km + 0.0005 && s[1] <= d.km + 3.05);
+      const nx0 = d.yard ? null : ST.find(s => s[1] > d.km + 0.0005), atSt = d.at ? ST.find(s => s[0] === d.at) : (nx0 || d.yard ? null : ST[ST.length - 1]);
+      const nx = nx0, stopNx = d.yard ? null : ST.find(s => s[1] > d.km + 0.0005 && s[4] && s !== atSt);
+      // 左：前方の線路（上が進行方向。下の列車から3km先まで、距離に比例）
+      const LX = 70, BY = 594, TY = 110, Y = km => BY - (km - d.km) / 3 * (BY - TY);
+      o += T(24, 94, '前方 3km', 18, SUB);
+      if (d.yard || !d.pos) o += `<path d="M${LX} ${TY}V${BY}" stroke="#3a3c3e" stroke-width="12" stroke-dasharray="14 12"/>` + T(116, 330, d.yard ? '構内では出しません' : '位置情報無効', 26, d.yard ? SUB : AMB, d.yard ? '' : bold);
+      else {
+        const topY = Math.max(TY, Y(last));
+        o += `<path d="M${LX} ${topY}V${BY}" stroke="#77797b" stroke-width="12"/>` + (topY > TY ? `<path d="M${LX - 26} ${topY}H${LX + 26}" stroke="${CREAM}" stroke-width="8"/>` : '');
+        ahead.forEach(s => { const y = Math.max(TY + 14, Y(s[1])), pass = !s[4], t = s[2] ?? s[3];
+          o += pass ? `<circle cx="${LX}" cy="${y}" r="9" fill="#000" stroke="${CREAM}" stroke-width="4"/>` : R(LX - 22, y - 12, 44, 24, CREAM, 'rx="4"');
+          o += T(116, y + 11, s[0], pass ? 28 : 36, pass ? SUB : CREAM, pass ? '' : bold) + T(484, y + 10, hms(t), pass ? 26 : 30, pass ? SUB : CREAM, end + ' ' + num) + (pass ? T(350, y + 9, '通過', 20, SUB, end) : ''); });
+      }
+      o += `<path d="M${LX - 24} 630V608L${LX} 582L${LX + 24} 608V630Z" fill="${TAN}"/>`;
+      // 右：次駅
+      const X = 520, RW = W - 20 - X;
+      if (d.yard) o += R(X + 2, 80, RW - 4, 220, 'none', `rx="6" stroke="${COAL}" stroke-width="3"`) + T(X + 28, 146, '構内モード', 46, CREAM, bold) + T(X + 28, 200, '上限25km/hを照査しています', 28, SUB) + T(X + 28, 242, '地上の入換信号機に従ってください', 28, SUB);
+      else if (atSt) {
+        o += R(X, 80, RW, 222, CREAM, 'rx="6"') + T(X + 28, 124, '停車中', 28, '#4a4744') + T(X + 26, 204, atSt[0], 78, '#111', bold);
+        o += atSt[3] == null ? T(X + 28, 278, '終点', 44, '#111', bold) : T(X + 28, 278, '発車', 30, '#4a4744') + T(X + RW - 28, 284, hms(atSt[3]), 78, '#111', end + ' ' + num);
+      } else {
+        const stop = !!nx[4], dd = dist(nx[1] - d.km), fg = stop ? '#111' : CREAM, sg = stop ? '#4a4744' : SUB;
+        o += stop ? R(X, 80, RW, 222, CREAM, 'rx="6"') : R(X + 2, 82, RW - 4, 218, '#000', `rx="6" stroke="${CREAM}" stroke-width="4"`);
+        o += T(X + 28, 124, '次は', 28, sg) + T(X + 26, 204, nx[0], 78, fg, bold);
+        o += stop ? R(X + RW - 180, 98, 152, 64, '#111', 'rx="4"') + T(X + RW - 104, 144, '停車', 42, CREAM, mid + ' ' + bold) : R(X + RW - 180, 98, 152, 64, 'none', `rx="4" stroke="${CREAM}" stroke-width="4"`) + T(X + RW - 104, 144, '通過', 42, CREAM, mid + ' ' + bold);
+        o += T(X + 28, 276, stop ? '停止位置まで' : '駅まで', 28, sg);
+        o += d.pos ? T(X + RW - 86, 284, dd[0], 82, fg, end + ' ' + num) + T(X + RW - 78, 282, dd[1], 36, fg, '') : T(X + RW - 40, 284, '―', 78, fg, end);
+      }
+      // 予定と遅れ、次の停車駅
+      if (!d.yard) {
+        const sd = stopNx && dist(stopNx[1] - d.km);
+        o += T(X + 8, 354, '予定', 24, SUB);
+        if (atSt) o += T(X + 80, 356, atSt[2] == null ? '始発' : '着 ' + hms(atSt[2]), 36, CREAM, num) + (atSt[3] == null ? '' : T(X + 290, 356, '発 ' + hms(atSt[3]), 36, CREAM, num));
+        else if (nx[4]) o += T(X + 80, 356, '着 ' + hms(nx[2]), 36, CREAM, num) + (nx[3] ? T(X + 290, 356, '発 ' + hms(nx[3]), 36, CREAM, num) : T(X + 290, 356, '終点', 32, CREAM));
+        else o += T(X + 80, 356, '通過 ' + hms(nx[3]), 36, CREAM, num);
+        o += T(X + RW - 8, 356, d.pos ? delayTxt(d.delay) : '遅れ ―', 32, d.delay >= 30 ? AMB : CREAM, end + ' ' + bold) + `<path d="M${X} 378H${X + RW}" stroke="${COAL}" stroke-width="3"/>`;
+        if (stopNx && (atSt || !nx[4])) o += T(X + 8, 428, '次の停車', 24, SUB) + T(X + 130, 432, stopNx[0], 40, CREAM, bold) + (d.pos ? T(X + RW - 8, 432, `あと ${sd[0]}${sd[1]}`, 36, CREAM, end + ' ' + num) : T(X + RW - 8, 432, 'あと ―', 36, SUB, end));
+      }
+      // 編成（右が進行方向）
+      o += T(X + 8, 546, `編成 ${d.fm} 4両`, 22, SUB);
+      d.cars.forEach(([c, pt], i) => { const w = 158, x = X + 8 + i * (w + 8), y = 580; o += `<path d="M${x} ${y}H${x + w - (i === 3 ? 18 : 0)}${i === 3 ? `L${x + w} ${y + 24}` : ''}V${y + 52}H${x}Z" fill="${COAL}"/>` + T(x + w / 2, y + 38, c, 30, CREAM, mid + ' ' + num) + (pt ? `<path d="M${x + w / 2 - 18} ${y}l16 -11l-16 -11" fill="none" stroke="${TAN}" stroke-width="4"/>` : ''); });
+      o += T(X + 8 + 4 * 166 + 6, 614, '▶', 26, TAN);
+      return o;
+    }
+    return { instruments, support, ST, R, T, mid, COAL, CREAM };
+  })();
+  const FORM = { inu5000: ['5001F', [['5001', 0], ['5101', 1], ['5201', 0], ['5301', 1]]], inu5000n2: ['5015F', [['5015', 0], ['5115', 1], ['5215', 0], ['5315', 1]]], inu5000n3: ['5026F', [['5026', 0], ['5126', 1], ['5226', 0], ['5326', 1]]] };   // パンタグラフは2号車と4号車。2次車は5015F（2021年製）、3次車は5026F（2025年製）
+  const gs = { mode: 'an', fail: 0, swap: false, bright: { M: 5, S: 5 }, open: { M: false, S: false }, clock: 0, si: 0, delay: 0, drawn: 0 };
+  const GFAIL = [['正常', '画面は2面とも正常です。'], ['サブ故障', 'サブだけの故障：運転を続けられます。'], ['メイン故障', 'メインだけの故障：運転できません。'], ['両面故障', '両方の故障：運転できません。']];
+  const glG = g(cabG, { display: 'none' });
+  into(glG); doorLamp(661, 620, 645, 638); into(null);   // 戸閉の灯は、2面の間の時計の下
+  const GS = {};
+  [['M', 313, 'メイン画面'], ['S', 705, 'サブ画面']].forEach(([k, x, name]) => {   // 16:9。2面の間に携帯時計
+    el('rect', { x: x - 6, y: 498, width: 316, height: 183, rx: 6, fill: '#0b0c0e', stroke: '#4a4d50' }, glG);
+    const v = el('svg', { x, y: 504, width: 304, height: 171, viewBox: '0 0 1280 720', class: 'gscr', role: 'group', 'aria-label': name }, glG);
+    el('rect', { width: 1280, height: 720, fill: '#000' }, v);
+    GS[k] = { body: g(v), tools: g(v), dim: el('rect', { width: 1280, height: 720, fill: '#000', opacity: 0, 'pointer-events': 'none' }, v) };
+  });
+  // 画面の下の操作（押すものなので、毎回は描き直さない）
+  function glTools() {
+    const { R, T, mid, COAL, CREAM } = GL, lock = gs.fail !== 0;
+    for (const k of ['M', 'S']) {
+      const dead = gs.fail === 3 || gs.fail === (k === 'S' ? 1 : 2), op = gs.open[k]; let o = '';
+      if (!dead) {
+        o = R(0, 654, 1280, 66, '#121314') + `<g class="tap" data-act="swap" data-k="${k}" role="button" tabindex="0" aria-label="画面入替"${lock ? ' aria-disabled="true"' : ''}>` + R(20, 661, 210, 52, lock ? '#1b1c1e' : COAL, 'rx="4"') + T(125, 696, '画面入替', 26, lock ? '#5d5f61' : CREAM, mid) + '</g>';
+        if (op) { o += `<g class="tap" data-act="dim" data-k="${k}" role="button" tabindex="0" aria-label="暗くする">` + R(720, 661, 64, 52, COAL, 'rx="4"') + R(740, 685, 24, 4, CREAM) + '</g>'; for (let i = 1; i <= 5; i++) o += R(804 + (i - 1) * 28, 695 - i * 5, 18, 8 + i * 5, i <= gs.bright[k] ? CREAM : '#3a3c3e'); o += `<g class="tap" data-act="brt" data-k="${k}" role="button" tabindex="0" aria-label="明るくする">` + R(954, 661, 64, 52, COAL, 'rx="4"') + R(974, 685, 24, 4, CREAM) + R(984, 675, 4, 24, CREAM) + '</g>'; }
+        o += `<g class="tap" data-act="open" data-k="${k}" role="button" tabindex="0" aria-label="輝度変更" aria-expanded="${op}">` + R(1050, 661, 210, 52, op ? CREAM : COAL, 'rx="4"') + T(1155, 696, '輝度変更', 26, op ? '#111' : CREAM, mid) + '</g>';
+      }
+      GS[k].tools.innerHTML = o; GS[k].dim.setAttribute('opacity', dead ? 0 : (5 - gs.bright[k]) * 0.16); if (dead) GS[k].body.innerHTML = GL.T(640, 370, '表示できません', 28, '#2b2d2f', mid);
+    }
+  }
+  function glAct(t) {
+    const k = t.dataset.k, a = t.dataset.act;
+    if (a === 'swap') { if (gs.fail === 0) gs.swap = !gs.swap; } else if (a === 'open') gs.open[k] = !gs.open[k]; else gs.bright[k] = Math.max(1, Math.min(5, gs.bright[k] + (a === 'brt' ? 1 : -1)));
+    const had = document.activeElement === t; gs.drawn = 0; glTools();
+    if (had) { const n = GS[k].tools.querySelector(`[data-act="${a}"]`); if (n) n.focus({ preventScroll: true }); }
+  }
+  glG.addEventListener('click', e => { const t = e.target.closest('.tap'); if (t) glAct(t); });
+  glG.addEventListener('keydown', e => { const t = e.target.closest('.tap'); if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); glAct(t); } });
+  const gfEl = document.getElementById('gfail');
+  GFAIL.forEach(([s], i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = s; b.addEventListener('click', () => { gs.fail = i; if (i) gs.swap = false; gs.drawn = 0; glFail(); glTools(); }); gfEl.appendChild(b); });
+  function glFail() { [...gfEl.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === gs.fail))); document.getElementById('gfailn').textContent = GFAIL[gs.fail][1]; }
+  // ダイヤの上の位置。st.toStop は次の停車駅の停止位置までの距離、gs.si はその駅
+  const glNext = i => { let n = i + 1; while (n < GL.ST.length && !GL.ST[n][4]) n++; return n; };
+  function glStart() { gs.si = glNext(0); gs.clock = GL.ST[0][3] - 20; gs.delay = 0; st.toStop = (GL.ST[gs.si][1] - GL.ST[0][1]) * 1000; }
+  function glAdvance() { if (gs.si >= GL.ST.length - 1) { glStart(); return; } const a = gs.si; gs.si = glNext(a); st.toStop = (GL.ST[gs.si][1] - GL.ST[a][1]) * 1000; }   // 戸を閉めたら次の停車駅へ（終点の次は軒屋へ戻る）
+  const glKm = () => GL.ST[gs.si][1] - st.toStop / 1000;
+  function glTick(dt, km0) {   // 時計と遅れ：発車・通過・到着のたびに、予定との差を取り直す
+    gs.clock += dt; const km = glKm(), sec = Math.round(gs.clock);
+    GL.ST.forEach((s, i) => { const x = s[1] + 0.003; if (i < gs.si && s[3] != null && km0 < x && km >= x) gs.delay = sec - s[3]; });
+  }
+  function glDraw(now, allow, nextV, appr) {
+    if (gs.mode !== 'gl' || now - gs.drawn < 66) return; gs.drawn = now;   // 画面の書き換えは毎秒15回ほど（液晶なので、これで足りる）
+    const test = st.test || ltHold, km = Math.min(glKm(), GL.ST[GL.ST.length - 1][1]), on = ['ATC'];
+    const add = (c, n) => { if (c) on.push(n); };
+    add(st.kounai, '構内'); add(appr, '接近'); add(st.atcBrk || st.emerg, 'ブレーキ'); add(st.emerg, '非常'); add(st.ebWarn && (st.emerg || (Date.now() / 300 | 0) % 2 === 0), 'EB'); add(st.amp < -30, '回生'); add(st.tascOff, 'TASC切'); add(st.tascOn, 'TASC制御');
+    const at = st.opened ? GL.ST[gs.si][0] : (km <= GL.ST[0][1] + 0.0005 && st.v < 0.1 ? GL.ST[0][0] : null);
+    const fm = FORM[SND.preset] || FORM.inu5000;
+    const d = { v: st.v, allow, next: nextV, hd: HP[st.handle], mr: st.mr, bc: st.bc, mot: Math.abs(st.mot) < 1 ? 0 : st.mot, on, test, al: st.ebWarn && !st.emerg ? ['EB', '「EB確認」を押してください', 'a'] : (appr && nextV === 0 ? ['ATC', '停止パターンに近づいています', 'a'] : null), al2: null,
+      km, t: Math.floor(gs.clock), delay: gs.delay, pos: true, sec: null, yard: st.kounai, at, fm: fm[0], cars: fm[1] };
+    const inst = GL.instruments(d), sup = GL.support(d), sw = gs.swap && gs.fail === 0;
+    if (gs.fail !== 2 && gs.fail !== 3) GS.M.body.innerHTML = sw ? sup : inst;
+    if (gs.fail !== 1 && gs.fail !== 3) GS.S.body.innerHTML = sw ? inst : sup;
+  }
+  function setMode(m) {
+    gs.mode = m; const G2 = m === 'gl', show = (n, v) => n.setAttribute('display', v ? 'inline' : 'none');
+    [faceA, anL, anR].forEach(n => show(n, !G2)); [faceG, glG].forEach(n => show(n, G2));
+    watchG.setAttribute('transform', G2 ? 'translate(-122 -92)' : '');   // グラスでは2面の真ん中
+    document.getElementById('boxA').hidden = G2; document.getElementById('boxG').hidden = !G2;
+    const zb = document.getElementById('zoomB'); if (!G2) { zb.setAttribute('aria-pressed', 'false'); svg.setAttribute('viewBox', '0 0 1600 900'); }
+    Object.assign(st, { v: 0, handle: 4, emerg: false, ebT: 0, ebWarn: false, bc: 0.27, door: false, doorT: 0, atcBrk: false, dist: 0, dNext: 800, toStop: STATION, tascOn: false, opened: false, amp: 0, mot: 0 });
+    if (G2) { gs.drawn = 0; glStart(); glFail(); glTools(); }
+  }
+  document.getElementById('zoomB').addEventListener('click', e => { const z = e.currentTarget.getAttribute('aria-pressed') !== 'true'; e.currentTarget.setAttribute('aria-pressed', String(z)); svg.setAttribute('viewBox', z ? '144 470 940 240' : '0 0 1600 900'); });
+
+  /* ---------------- 走り・保安装置の計算 ---------------- */
+  const st = { v: 0, handle: 7, emerg: false, ebT: 0, ebWarn: false, mr: 0.85, bc: 0, comp: false, door: false, doorT: 0, kounai: false, test: false, bougo: false, atcBrk: false, dist: 0, amp: 0, dNext: 800, vp: null, toStop: 1200, mot: 0, tascOn: false, tascOff: false, opened: false };
+  const res = v => (13 + 0.15 * v + 0.0024 * v * v) / 1000 / 1.1 * 3.6;   // ダイヤ（dia2）と同じ走行抵抗
+  function touch() { st.ebT = 0; st.ebWarn = false; }   // ここでは操作をすべてEBの監視対象にしている（監視対象は仕様で未確定）
+  function setHandle(i) { st.handle = Math.max(0, Math.min(10, i)); touch(); sndStart(); }
+  function doorOp(n) { if (st.v >= 0.1) return; if (n === '開') st.door = true; else if (n === '閉') st.door = false; else if (!st.door) { st.door = true; st.doorT = 1.5; } }
+  const TASC_START = 500, STATION = 1200;   // 「TASC制御」の灯が点く位置（停止位置の手前m）・指針式の駅の間隔（いずれも仮）
+  const tzone = document.getElementById('tzone'), stopdEl = document.getElementById('stopd');
+  // マスコンのキー操作。欄を触ったあとも効くように、マウスで選んだ欄からは選び終わりに抜ける（キーボードで欄を動かしているときは欄を優先）
+  const KEYS = { ArrowUp: () => setHandle(st.handle - 1), KeyQ: () => setHandle(st.handle - 1), ArrowDown: () => setHandle(st.handle + 1), KeyZ: () => setHandle(st.handle + 1), KeyA: () => { const n = HP.indexOf('N'); if (st.handle !== n) setHandle(st.handle + Math.sign(n - st.handle)); }, KeyN: () => setHandle(HP.indexOf('N')), KeyE: () => setHandle(HP.indexOf('非常')) };
+  document.addEventListener('keydown', e => { if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.target.matches('select,input[type=range]')) return; const f = KEYS[e.code]; if (!f) return; e.preventDefault(); if (e.repeat && (e.code === 'KeyN' || e.code === 'KeyE')) return; f(); });
+  document.querySelectorAll('select,input[type=range]').forEach(sel => { let byMouse = false; sel.addEventListener('pointerdown', () => { byMouse = true; }); sel.addEventListener('keydown', () => { byMouse = false; }); sel.addEventListener('change', () => { if (byMouse) sel.blur(); }); });
+  document.getElementById('lamptest').addEventListener('click', () => { st.test = !st.test; });
+  document.getElementById('kounai').addEventListener('click', () => { st.kounai = !st.kounai; });
+  document.getElementById('reset').addEventListener('click', () => { Object.assign(st, { v: 0, handle: 4, emerg: false, ebT: 0, ebWarn: false, bc: 0.2, door: false, doorT: 0, bougo: false, atcBrk: false, dist: 0, dNext: 800, toStop: 1200, tascOn: false, opened: false }); rev = 0; if (gs.mode === 'gl') glStart(); });
+  const allowSel = document.getElementById('allow'), nextSel = document.getElementById('next'), pdistEl = document.getElementById('pdist');
+  nextSel.addEventListener('change', () => { st.dNext = 800; });
+  allowSel.addEventListener('change', () => { st.dNext = 800; });
+  document.getElementById('prestart').addEventListener('click', () => { st.dNext = 800; });
+  const PAT_B = 3.0 / 3.6;   // 減速パターンの減速度（m/s²。3.0km/h/s・仮）
+
+  let last = performance.now();
+  function step(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    const allow = st.kounai ? 25 : +allowSel.value; const nextV = nextSel.value === '' ? null : +nextSel.value;
+    const h = HP[st.handle];
+    if (st.doorT > 0) { st.doorT -= dt; if (st.doorT <= 0) st.door = false; }   // 再開閉：いったん開けて閉める
+    // EB（無操作の監視。時間は仮）
+    if (st.v > 1 && !st.emerg) { st.ebT += dt; if (st.ebT > 60) st.ebWarn = true; if (st.ebT > 65) st.emerg = true; }
+    // ATC：許容速度を超えたら常用ブレーキ（一段ブレーキ）。下回ったら緩める
+    // 減速パターン：予告速度の区間の始まり（st.dNext m 先）で予告速度まで下がる曲線。区間に入ったら予告速度を許容速度にする
+    st.vp = null;
+    if (!st.kounai && nextV != null && nextV < allow) {
+      st.dNext -= st.v / 3.6 * dt;
+      if (st.dNext <= 0) { allowSel.value = String(nextV); nextSel.value = ''; st.dNext = 800; }
+      else st.vp = Math.sqrt((nextV / 3.6) ** 2 + 2 * PAT_B * st.dNext) * 3.6;
+    }
+    const limit = st.vp != null ? Math.min(allow, st.vp) : allow;
+    if (st.v > limit + 0.5) st.atcBrk = true; else if (st.v < limit - 2) st.atcBrk = false;
+    const ebk = st.emerg || h === '非常';   // 非常ブレーキ。ハンドルの非常は強いブレーキがかかるだけで、戻せば緩む。保安装置の非常（st.emerg）とは別
+    const p = h[0] === 'P' ? +h[1] : 0, b = h[0] === 'B' ? +h[1] : 0;
+    const traction = !st.door && !ebk && !st.atcBrk && p > 0 && REV[rev] === '前';
+    // 停止位置とTASC。TASC は表示だけで、ブレーキはかけない（2026-11-25 本人「TASCははりぼてに」）：地上子を通ると灯が点き、戸を開けるか通り過ぎると消える
+    const km0 = glKm(); st.toStop -= st.v / 3.6 * dt; if (gs.mode === 'gl') glTick(dt, km0);
+    if (st.door) { if (!st.opened && gs.mode === 'gl' && GL.ST[gs.si][2] != null) gs.delay = Math.round(gs.clock) - GL.ST[gs.si][2]; st.opened = true; st.tascOn = false; }
+    else if (st.opened) { st.opened = false; if (gs.mode === 'gl') glAdvance(); else st.toStop = STATION; }   // 戸を閉めたら次の駅へ
+    // 停車駅を止まらずに通り過ぎたとき：TASCの灯を消し、30m過ぎたら次の停車駅を目標にする
+    if (st.toStop < -30 && !st.opened) { if (gs.mode !== 'gl') st.toStop += STATION; else if (gs.si < GL.ST.length - 1) { const a = gs.si; gs.si = glNext(a); st.toStop += (GL.ST[gs.si][1] - GL.ST[a][1]) * 1000; } }
+    if (st.tascOff || !tzone.checked || st.toStop < -5 || (st.tascOn && st.toStop > TASC_START)) st.tascOn = false;
+    else if (!st.tascOn && !st.opened && st.toStop <= TASC_START && st.toStop > -5 && st.v > 1) st.tascOn = true;
+    let a = 0, aT = 0, aB = 0;
+    if (ebk) a = -4.5;
+    else if (st.atcBrk || b > 0) { aB = 4.0 * Math.max(b / 6, st.atcBrk ? 1 : 0); a = -aB; }
+    else if (traction) { const v = st.v, t = v <= 60 ? 1 : (v <= 100 ? 60 / v : 6000 / (v * v)); aT = 3.3 * (p / 3) * t; a = aT; }
+    a -= res(st.v);
+    st.v = Math.max(0, Math.min(120, st.v + a * dt)); st.dist += st.v / 3.6 * dt;
+    // 電流（架線側）：力行は出力（加速度×速度）に比例、回生は系列ごとの速度で失効（3000系は4km/h、4000系は停止の直前）。値の大きさは仮
+    const aR = ebk ? 4.0 : aB;   // 回生の強さ。非常ブレーキ中は常用最大と同じ（走行音のページと同じ扱い）
+    const ampT = traction ? 900 * aT * st.v / (3.3 * 60) : (aR > 0 && st.v > regenCut() ? -Math.min(900, 800 * aR * st.v / (4.0 * 60)) : 0);
+    // モーター電流（1台あたり・仮の値）：トルクに比例。力行は定出力の終わり（100km/h）まで一定で、その先は速度に反比例。回生はブレーキの強さに比例
+    const motT = traction ? 250 * (p / 3) * Math.min(1, 100 / Math.max(1, st.v)) : (aR > 0 && st.v > regenCut() ? -250 * aR / 4.0 : 0);
+    st.mot += (motT - st.mot) * Math.min(1, dt / 0.3);
+    sndDrive(st.v, (st.v <= 0 && a < 0) || st.v >= 120 ? 0 : a, traction ? p : (aR > 0 ? -6 * aR / 4.0 : 0));
+    st.amp += (ampT - st.amp) * Math.min(1, dt / 0.3);
+    // 圧力：ブレーキシリンダはブレーキの強さに、元空気溜めはゆっくり下がって空気圧縮機で戻る
+    const bcT = ebk ? 0.48 : (aB > 0 ? 0.40 * aB / 4.0 : 0);
+    st.bc += (bcT - st.bc) * Math.min(1, dt / 0.6);
+    st.mr -= 0.004 * dt * (1 + 10 * Math.abs(bcT - st.bc)); if (st.mr < 0.78) st.comp = true; if (st.comp) { st.mr += 0.02 * dt; if (st.mr > 0.88) st.comp = false; }
+    draw(allow, nextV);
+    requestAnimationFrame(step);
+  }
+  function draw(allow, nextV) {
+    const test = st.test || ltHold;
+    SP.needles[0].set(st.v);
+    PR.needles[0].set(st.mr); PR.needles[1].set(st.bc);
+    AM.needles[0].set(st.amp); VM.needles[0].set(1500 - 0.1 * st.amp);
+    const showNext = nextV != null && nextV < allow;
+    const blinkOn = (Date.now() / 500 | 0) % 2 === 0;   // 予告速度の点滅（0.5秒ごと）
+    ring.forEach(d => { const on = test || d.v === allow, nx = !test && showNext && d.v === nextV; d.c.setAttribute('fill', nx ? (blinkOn ? C('warn') : '#1f2b38') : (on ? C('green') : '#1f2b38')); d.c.setAttribute('r', on || nx ? 4 : 2.6); });
+    const yokoku = !test && showNext;   // 予告ありのときは、数字だけを予告速度の黄色で点滅させ、「予告」の文字は点けたままにする
+    dATC.set(test ? '888' : (yokoku ? (blinkOn ? nextV : '   ') : allow), test ? C('white') : (yokoku ? C('warn') : C('green')));
+    atcLblA.setAttribute('fill', test || !yokoku ? C('green') : SEG_OFF); atcLblN.setAttribute('fill', test || yokoku ? C('warn') : SEG_OFF);
+    const appr = st.vp != null && st.vp < allow + 5 && st.v > st.vp - 5;   // パターン接近（許容速度への接近では点けない）
+    pdistEl.textContent = st.vp != null ? Math.round(st.dNext) + 'm' : '―';
+    glDraw(performance.now(), allow, nextV, appr);
+    LAMPS.atc.set(true); LAMPS.appr.set(test || appr); LAMPS.brk.set(test || st.atcBrk || st.emerg);
+    LAMPS.orp.set(test); LAMPS.kounai.set(test || st.kounai); LAMPS.eb.set(test || st.ebWarn, !test && st.ebWarn);
+    LAMPS.atcf.set(test); LAMPS.fumi.set(test);
+    LAMPS.bhs.set(test || st.bougo, !test && st.bougo); LAMPS.bjs.set(test);
+    if (clockT) clockT.textContent = String(new Date().getHours()).padStart(2, '0') + ':' + String(new Date().getMinutes()).padStart(2, '0');
+    if (ui.spotT && Date.now() > ui.spotT) { ui.spotT = 0; if (ui.scr === 'service') render(); }   // スポット放送は8秒（仮）で終わる
+    LAMPS.hijo.set(test || st.emerg);   // 保安装置の非常だけ（ハンドルの非常では点けない）
+    LAMPS.regen.set(test || st.amp < -30);
+    LAMPS.tascoff.set(test || st.tascOff); LAMPS.tasc.set(test || st.tascOn);
+    tascSw.setAttribute('y', st.tascOff ? 503 : 495);
+    stopdEl.textContent = st.opened ? '停車中' : (st.toStop >= 0 ? st.toStop.toFixed(st.toStop < 10 ? 2 : 0) + 'm' : '行き過ぎ ' + (-st.toStop).toFixed(2) + 'm');
+    LAMPS.door.set(test || !st.door);
+    knob.setAttribute('transform', `translate(0 ${MY0 + st.handle * MSTEP})`);
+    revKnob.setAttribute('cy', 720 + rev * 22);
+    const d = new Date(), hh = d.getHours() % 12 + d.getMinutes() / 60, mm = d.getMinutes() + d.getSeconds() / 60;
+    clkH.setAttribute('transform', `rotate(${hh * 30} 853 658)`); clkM.setAttribute('transform', `rotate(${mm * 6} 853 658)`); clkS.setAttribute('transform', `rotate(${d.getSeconds() * 6} 853 658)`);
+    rcov.setAttribute('stroke', st.emerg ? C('warn') : 'rgba(200,230,255,.6)');
+  }
+  { const id = location.hash.slice(1); setMode('an'); setCar(CARSEL[id] ? id : 'inu3000a'); }
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>
