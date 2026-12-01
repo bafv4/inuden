@@ -5,7 +5,7 @@
 所要時間は dia2/runtime.py の計算をそのまま使い、制限速度を位置ごとにし、勾配の分だけ加速度を増減したもの。
 曲線も勾配もない状態で dia2/runtime.py と同じ値になることを、計算した区間すべてで確かめてから比べる。
 """
-import math, os, sys, tomllib, html
+import math, os, sys, tomllib, html, json
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -341,7 +341,6 @@ def mmss(s):
     s = int(round(s)); return f"{s // 60}:{s % 60:02d}"
 
 
-ZOOMUI = '<div class="zoomui"><button type="button" data-z="in" aria-label="拡大">＋</button><button type="button" data-z="out" aria-label="縮小">−</button><button type="button" data-z="fit">全体</button></div>'
 
 COLORS = {"地下": "var(--s-under)", "トンネル": "var(--s-tunnel)", "橋梁": "var(--s-bridge)", "高架": "var(--s-via)",
           "盛土": "var(--s-emb)", "切取": "var(--s-cut)", "地平": "var(--s-flat)"}
@@ -364,86 +363,7 @@ def simplify(pts, tol):
 SHAPES = []          # 配線図から読んだ線路・ホーム（main で読む）
 T_SC = [1.0]         # 平面図の縮尺（座標の単位/km。detail の間引きに使う）
 MAPF = {}            # 平面図の地図（海・川・山・街・地名。mapbg.py が作る）
-
-
-def chunks(pts, size):
-    """折れ線を、画面の座標で長さ size ごとの短い折れ線に分ける（つなぎ目の点は両方に入れる）。
-    ブラウザは画面の外の図形を飛ばして描けるので、拡大したときに軽くなる（長い1本のままだと、画面の外の破線まで毎回作り直す）"""
-    out = []; cur = [pts[0]]; acc = 0.0
-    for a_, b_ in zip(pts, pts[1:]):
-        cur.append(b_); acc += math.hypot(b_[0] - a_[0], b_[1] - a_[1])
-        if acc >= size: out.append(cur); cur = [b_]; acc = 0.0
-    if len(cur) > 1: out.append(cur)
-    return out
-
-
-def svg_map(T, sc, minor):
-    """地図の地物を平面図の座標で描く。戻り (地図の要素, 地名の pins)。
-    重さを減らすため（2026-11-29 本人「拡大すると重い」）、点を間引き（3m）、長い線は約1kmずつ、塗りは1つずつ別の図形にする"""
-    if not MAPF: return "", []
-    tol = 0.003 * sc         # 3m より小さいずれは間引く
-    CH = 1.0 * sc            # 線を分ける長さ（約1km）
-    fmt = lambda pts: " L".join(f"{u:.3f},{w:.3f}" for u, w in pts)
-    def fills(polys, cls):
-        return "".join(f'<path d="M{fmt(simplify([T(p) for p in P], tol))} Z" class="{cls}"/>' for P in polys)
-    def lines(pts, cls, extra="", simp=True):
-        P = [T(p) for p in pts]
-        if simp: P = simplify(P, tol)
-        return "".join(f'<path d="M{fmt(c)}" class="{cls}"{extra}/>' for c in chunks(P, CH))
-    o = ['<g class="mapbg">']
-    o.append(fills(MAPF["plateau"], "m-plateau"))
-    for i, tier in enumerate(MAPF["mtn"]):
-        o.append(fills(tier, f"m-mtn{i + 1}"))
-    o.append(fills(MAPF["town"], "m-town"))
-    o.append(fills(MAPF["town_core"], "m-core"))
-    for nm, kind, G in MAPF.get("park", []):                     # 城・公園：城は外堀（水）の上に敷地・本丸・天守、公園は緑の上に池
-        for key in (("moat", "green", "inner", "keep") if kind == "castle" else ("green", "moat")): o.append(fills(G.get(key, []), f"m-park-{key}"))
-    for nm, wkm, pts in MAPF["rivers"]:
-        # 川の幅：上流の端（源流）へ向かって細くする。最初の1/4は0.35倍、次の1/4は0.65倍、残りは橋梁の幅
-        n = len(pts); cut = [0, n // 4, n // 2, n - 1]
-        for (i0, i1), f in zip(zip(cut, cut[1:]), (0.35, 0.65, 1.0)):
-            o.append(lines(pts[i0:i1 + 1], "m-river", f' stroke-width="{wkm * f * sc:.3f}"', simp=False))
-        o.append(lines(pts, "m-river-line"))
-    o.append(f'<path d="M{fmt(simplify([T(p) for p in MAPF["sea"]], tol))} Z" class="m-sea"/>')
-    # 境界は川の上に描く（川に沿う境界が見えるように）
-    for kind in ("ward", "city"):
-        for P in MAPF["boundary"][kind]: o.append(lines(P, f"m-bnd-{kind}"))
-    o.append(fills(MAPF["coastfill"], "m-fill")); o.append(fills(MAPF["port"], "m-port")); o.append(fills(MAPF["island"], "m-island"))
-    for P in MAPF["breakwater"]: o.append(lines(P, "m-bw", simp=False))
-    for nm, A in MAPF.get("airport", []):                         # 空港：敷地・駐機場・誘導路・滑走路・ターミナル
-        for key in ("ground", "apron", "taxi", "runway", "building", "terminal"): o.append(fills(A.get(key, []), f"m-apt-{key}"))
-    for nm, kind, pts in MAPF.get("road", []):                 # 高速道路：茶色のふちどりの中に黄色の線（鉄道の下に描く）
-        o.append(lines(pts, "m-road-case")); o.append(lines(pts, f"m-{kind}"))
-    for P in MAPF.get("roadbridge", []):                       # 海の上の連絡橋：ふちを濃くした線を上に重ねる
-        o.append(lines(P, "m-road-bridge")); o.append(lines(P, "m-expressway"))
-    if MAPF["yard"]: o.append(fills(MAPF["yard"], "m-yard"))
-    for nm, kind, pts in MAPF["jr"]:
-        o.append(lines(pts, f"m-{kind}")); o.append(lines(pts, f"m-{kind}-dash"))
-    o.append(lines(MAPF["coast"], "m-coast"))
-    for nm, colr, pts, sts in MAPF.get("agt", []):             # 新交通：濃いふちの中に線の色（あおぼし線は青白）、まん中にふちの色の細い破線（高架の案内軌条）
-        fill = MAPF.get("agt_fill", {}).get(nm, colr)
-        o.append(lines(pts, "m-agt-case", f' style="stroke:{colr}"')); o.append(lines(pts, "m-agt", f' style="stroke:{fill}"')); o.append(lines(pts, "m-agt-dash", f' style="stroke:{colr}"'))
-    for nm, colr, pts, sts in MAPF.get("subway", []):          # 地下鉄：白いふちどりの上に線の色
-        o.append(lines(pts, "m-sub-case")); o.append(lines(pts, "m-sub", f' style="stroke:{colr}"'))
-    o.append("</g>")
-    pins = []
-    for nm, colr, pts, sts in MAPF.get("subway", []) + MAPF.get("agt", []):   # 地下鉄・新交通の駅（乗り換えの駅は大きく、名前を常に出す）
-        for snm, p, tr in sts:
-            u, w = T(p)
-            pins.append(f'<circle cx="{u:.1f}" cy="{w:.1f}" r="{4 if tr else 2.8}" class="sub-stn{" tr" if tr else ""}" style="stroke:{colr}" data-x="{u:.4f}" data-y="{w:.4f}"/>')
-            pins.append(f'<text x="{u:.1f}" y="{w - 7:.1f}" class="ml ml-substn{"" if tr else " minor"} mid" data-x="{u:.4f}" data-y="{w:.4f}" data-dy="-7">{esc(snm)}</text>')
-    for nm, p in MAPF.get("ic", []):       # 高速道路の IC・JCT（大きさを変えない四角の印）
-        u, w = T(p)
-        pins.append(f'<rect x="{u - 3.2:.1f}" y="{w - 3.2:.1f}" width="6.4" height="6.4" rx="1.2" class="ic" data-x="{u:.4f}" data-y="{w:.4f}" data-dx="-3.2" data-dy="-3.2"/>')
-        pins.append(f'<text x="{u:.1f}" y="{w + 4:.1f}" dx="7" class="ml ml-ic minor" data-x="{u:.4f}" data-y="{w:.4f}" data-dy="4">{esc(nm)}</text>')
-    for nm, p, main in MAPF["jrstn"]:      # JR の駅（大きさを変えない印）
-        u, w = T(p)
-        pins.append(f'<circle cx="{u:.1f}" cy="{w:.1f}" r="{4.2 if main else 3}" class="jr-stn" data-x="{u:.4f}" data-y="{w:.4f}"/>')
-        pins.append(f'<text x="{u:.1f}" y="{w + 4:.1f}" dx="7" class="ml ml-jrstn{"" if main else " minor"}" data-x="{u:.4f}" data-y="{w:.4f}" data-dy="4">{esc(nm)}</text>')
-    for nm, kind, p in MAPF["labels"]:
-        u, w = T(p); mn = " minor" if (minor and kind in ("spot", "ward", "river", "jr", "subway", "road", "agt")) else ""
-        pins.append(f'<text x="{u:.1f}" y="{w:.1f}" class="ml ml-{kind}{mn} mid" data-x="{u:.4f}" data-y="{w:.4f}" data-dy="0">{esc(nm)}</text>')
-    return "".join(o), pins
+GEO = {}             # 平面図の GeoJSON（mapgeo.py が作る。ページに埋め込む）
 
 
 def place(xp, P, km, lat):
@@ -481,84 +401,6 @@ def detail(full, T, kmain, khasu):
         else: o.append(f'<polyline points="{d}" class="t-{c}"/>')
     o.append("</g>")
     return "".join(o)
-
-
-def svg_plan(pm, ph, kmain=None, khasu=None, W=1600, grid=5, alt=True, minor=0, HH=900):
-    """平面図（全体を1枚の大きな地図に。2026-11-29 本人「都心の拡大はなしにして、全体を大きな一つのマップに」）。
-    幅 W・高さ HH の枠に線路全体が入る縮尺にし、まわりは地図で埋める。kmain・khasu を渡すとそのキロ程までを描く"""
-    M = LN["本線"]; H = LN["蓮木線"]
-    cut = lambda xp, P, k: (xp, P) if k is None else ([x for x in xp if x <= k], P[:len([x for x in xp if x <= k])])
-    full = {"本線": pm, "蓮木線": ph}
-    pm = cut(*pm, kmain); ph = cut(*ph, khasu)
-    xs = [p[0] for p in pm[1] + ph[1]]; ys = [p[1] for p in pm[1] + ph[1]]
-    # 沿岸部（港・埋め立て地・島）も枠に入れる（海の側が切れないように。少し余白を足す）
-    extra = [q for key in ("coastfill", "port", "island") for P in MAPF.get(key, []) for q in P]
-    if extra:
-        xs += [q[0] for q in extra] + [max(q[0] for q in extra) + 1.0, min(q[0] for q in extra) - 1.0]
-        ys += [q[1] for q in extra]
-    pad = 60
-    dx, dy = max(xs) - min(xs), max(ys) - min(ys); Hh = HH
-    sc = min((W - 2 * pad) / dx, (Hh - 2 * pad) / dy)
-    ox = (W - sc * dx) / 2; oy = (Hh - sc * dy) / 2
-    x0, y0 = min(xs), min(ys)
-    T = lambda p: (ox + (p[0] - x0) * sc, Hh - oy - (p[1] - y0) * sc)
-    # 方眼を枠いっぱいに引くため、枠の端のキロメートルの座標
-    xs = [min(xs) - ox / sc, max(xs) + (W - ox - sc * dx) / sc]; ys = [min(ys) - oy / sc, max(ys) + oy / sc]
-    out = [f'<svg viewBox="0 0 {W} {Hh}" class="plan" role="img" aria-label="平面図" data-sc="{sc:.4f}" data-minor="{minor}" data-zmax="{40 / (sc * 0.004):.0f}" data-zdet="{1.4 / (sc * 0.004):.1f}">', '<g class="map">']; pins = []
-    bg, mpins = svg_map(T, sc, minor); out.append(bg); pins += mpins
-    for gx in range(math.floor(min(xs) / grid) * grid, math.ceil(max(xs)) + 1, grid):
-        a = T((gx, min(ys))); b = T((gx, max(ys)))
-        out.append(f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" class="grid"/>')
-    for gy in range(math.floor(min(ys) / grid) * grid, math.ceil(max(ys)) + grid, grid):
-        a = T((min(xs), gy)); b = T((max(xs), gy))
-        if 0 <= a[1] <= Hh: out.append(f'<line x1="0" y1="{a[1]:.1f}" x2="{W}" y2="{b[1]:.1f}" class="grid"/>')
-
-    def path(L, xp, P, color):
-        res = []; runs = []; cur = None
-        for x, p in zip(xp, P):
-            st = L.structure(x); sg = "u" if st in ("地下", "トンネル") else "o"
-            key = (sg, any(a <= x <= b for a, b in L.single))
-            if cur is None or cur[0] != key:
-                cur = [key, [cur[1][-1]] if cur else []]; runs.append(cur)
-            cur[1].append(T(p))
-        for (sg, single), pts in runs:
-            cls = ("cl cl-s" if single else "cl cl-d") + (" cl-u" if sg == "u" else "")
-            for c in chunks(simplify(pts, 0.0003 * sc), 1.0 * sc):
-                res.append(f'<polyline points="{" ".join(f"{a:.3f},{b:.3f}" for a, b in c)}" fill="none" stroke="{color}" stroke-linecap="butt" class="{cls}"/>')
-        return res
-    xm, P = pm; k = len([x for x in xm if x < M.km["新狛野"]])
-    out += path(M, xm[:k + 1], P[:k + 1], "var(--c-main)")
-    if k + 1 < len(xm): out += path(M, xm[k:], P[k:], "var(--c-okumo)")
-    out += path(H, ph[0], ph[1], "var(--c-hasu)")
-    for L, (xp, PP) in ((M, pm), (H, ph)):
-        for a, b, kind, name in L.works:
-            if kind != "橋梁": continue
-            pts = [T(p) for x, p in zip(xp, PP) if a <= x <= b]
-            if len(pts) >= 2:
-                out.append(f'<polyline points="{" ".join(f"{u:.3f},{w:.3f}" for u, w in pts)}" fill="none" class="bridge cl"/>')
-    # 線路・分岐・ホーム（配線図から。拡大したときだけ出す）
-    T_SC[0] = sc
-    out.append(detail(full, T, kmain, khasu))
-    # 駅（本線は上と下へ交互に、蓮木線は線の外側へ）
-    for L, (xp, PP), col in ((M, pm, "var(--c-main)"), (H, ph, "var(--c-hasu)")):
-        j = 0
-        for n, kpos in L.st:
-            if L.name == "蓮木線" and n == "学院前": continue
-            if kpos > xp[-1] + 1e-6: continue
-            i = min(range(len(xp)), key=lambda i: abs(xp[i] - kpos)); u, w = T(PP[i])
-            big = n in ("軒屋", "新犬村", "学院前", "就島", "高島", "秋田台", "新狛野", "犬塚", "小椋", "奥雲温泉", "蓮木市")
-            pins.append(f'<circle cx="{u:.1f}" cy="{w:.1f}" r="{4.5 if big else 3.2}" class="stn" stroke="{col}" data-x="{u:.4f}" data-y="{w:.4f}"/>')
-            up = (j % 2 == 0) if (alt and L.name == "本線") else (L.name == "蓮木線")
-            dy = -9 if up else 17
-            pins.append(f'<text x="{u:.1f}" y="{w + dy:.1f}" class="{"lb big" if big else "lb minor"} mid" data-x="{u:.4f}" data-y="{w:.4f}" data-dy="{dy}">{esc(n)}</text>')
-            j += 1
-    km = 5 if grid >= 5 else 1
-    out.append('</g><g class="pins">' + "".join(pins) + '</g>')
-    out.append(f'<line x1="{W - pad - km * sc:.1f}" y1="{Hh - 14}" x2="{W - pad:.1f}" y2="{Hh - 14}" class="scale" data-x2="{W - pad}"/>'
-               f'<text x="{W - pad - km * sc / 2:.1f}" y="{Hh - 20}" class="lb mid scalet">{km} km</text>')
-    out.append(f'<text x="12" y="20" class="lb">↑ 北（仮）　方眼 {grid} km</text>')
-    out.append("</svg>")
-    return "\n".join(out)
 
 
 def svg_profile(L, xa, xb, ya, yb, pxkm, title, env):
@@ -657,6 +499,7 @@ def page(pm, ph, rows):
 <title>犬電 線形の案</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.1/maplibre-gl.css">
 <style>{css}</style></head><body><main>
 <header><p class="eyebrow">犬村電気鉄道 ／ 線形（案）</p><h1>犬電 線形の案</h1>
 <p class="lede">本線・奥雲線（軒屋〜奥雲温泉 65.5km）と蓮木線（学院前〜蓮木市 9.8km）の、構造・高さ・曲線・勾配の案です。
@@ -669,8 +512,10 @@ def page(pm, ph, rows):
             h.append(f'<tr><td>{esc(L.name)}</td><td class="num">{max(a, 0):.1f}〜{b:.1f}</td><td><span class="chip" style="--c:{COLORS[kind]}">{kind}</span></td><td>{esc(why)}</td></tr>')
     h.append("</tbody></table></div></section>")
     # 平面図
-    h.append(f'<section><h2>平面図</h2><p class="note">曲線の半径と長さを積み上げて描いた形です（向きは仮）。まわりの海・川・山・台地・街の形は、駅の沿線の種類・橋梁・トンネルの位置から置いた仮定です（川は橋梁の所でだけ線路と交わり、トンネルの上は尾根）。JR在来線（白黒の線）と新幹線（青と白の線）は、新犬村で乗り換えられることと船場町のそばの貨物ターミナルから置いた仮の線で、どちらも新犬村で犬電と直角に交わります。在来線が犬電と交わるのは犬電が高架の所だけ、新幹線は全線高架としています。地下鉄南北線（橙）・海岸線（水色）・中央線（緑）は全線地下の仮の線と駅です。高速道路（茶色のふちの黄色の線、四角は IC・JCT）は、海沿いの平野を南北に通る縦貫道と、犬村南JCT から JR蓮川線の南に沿って奥雲山地を南に回る横断道の仮の道です（犬電・JR・川とは立体で交わる）。空港は沖の人工島（前の大島の所）にあり、犬村南JCT からの空港連絡道が連絡橋（ふちの濃い所）で渡ります。犬村空港連絡新交通空港線は、犬電グループの犬村空港鉄道が運営する新交通（全線高架）で、愛称は「あおぼし線」です（あおぼし＝シリウスの和名。青白い線、まん中の破線は案内軌条）。犬電の栄から犬村中央公園・南台（地下鉄と乗り換え）を通って南へ下り、道路と並ぶ連絡橋で空港島へ渡ります。市町村の境界（一点鎖線）と区の境界（点線）は、駅の所在地を元に、川や尾根に沿うように引いた仮の線です。駅から離れた所は名前のない別の市町村としています。地名は所在地・周辺施設から取り、新しく付けた名前には（仮）を付けました。太線は複線、細線は単線、破線は地下・トンネル、白い太線は橋梁です。拡大すると、線路・分岐・ホーム（茶色）・車止め（赤）・車庫を描きます。並びは配線図（犬村電鉄 線路配線図.html）から取り、駅の付近はホームが約150mになる縮尺、上下線の間は4m、ホームの幅は約5mに置き直しました。分岐の長さは配線図の形のままなので実際の分岐器より短めです。犬塚車庫・就島車庫は配線図では横に折りたたんで描かれているので、引上線の先・駅の下り方に置き直しました（犬塚の入出庫線は配線図の説明から足したもの）。</p><div class="mapbox full">{svg_plan(pm, ph, minor=1.6)}{ZOOMUI}</div><p class="cap">ホイール・ピンチ・ボタンで拡大縮小、ドラッグで移動、ダブルクリックで拡大。駅名・区・施設・川の小さい字は少し拡大すると出ます。さらに拡大すると線路とホームが出ます。</p>'
-             '<div class="legend"><span><i style="background:var(--c-main)"></i>本線</span><span><i style="background:var(--c-okumo)"></i>奥雲線（新狛野から）</span><span><i style="background:var(--c-hasu)"></i>蓮木線</span></div></section>')
+    h.append(f'<section><h2>平面図</h2><p class="note">曲線の半径と長さを積み上げて描いた形です（向きは仮）。まわりの海・川・山・台地・街の形は、駅の沿線の種類・橋梁・トンネルの位置から置いた仮定です（川は橋梁の所でだけ線路と交わり、トンネルの上は尾根）。JR在来線（白黒の線）と新幹線（青と白の線）は、新犬村で乗り換えられることと船場町のそばの貨物ターミナルから置いた仮の線で、どちらも新犬村で犬電と直角に交わります。在来線が犬電と交わるのは犬電が高架の所だけ、新幹線は全線高架としています。地下鉄南北線（橙）・海岸線（水色）・中央線（緑）は全線地下の仮の線と駅です。高速道路（茶色のふちの黄色の線）は仮の道で、都心の約6km西の平野を南北に通る縦貫道と、都心・港・空港へ入る都市高速の2本（縦貫道から蓮川に沿って都心の北を通り河口で湾岸線につながる西線と、東区から海沿いに犬村港・南区の工場地帯の陸側を通って連絡橋で空港島へ渡る湾岸線）です（犬電・JR・川とは立体で交わる。IC・JCT の形はまだ決めていません）。主要な一般道路は仮の道で、国道（薄い橙に濃い橙のふち。番号は付けず A・B で見分ける）は都心から海沿いの南北（A）・JR蓮川線沿いに南西へ奥雲山地を越えて西ノ原へ（B）、主要地方道（白に灰色のふち）は本線沿いに西へ犬塚まで・都心の東西の大通り・蓮木市へ・大浦・松原へ通しています（地形に沿う道で、峠の所はトンネル）。空港は沖の人工島（前の大島の所）にあります。犬村空港連絡新交通空港線は、犬電グループの犬村空港鉄道が運営する新交通（全線高架）で、愛称は「あおぼし線」です（あおぼし＝シリウスの和名。青白い線、まん中の破線は案内軌条）。犬電の栄町から公園前・湊中央（地下鉄と乗り換え）まで南北線と並んで南へ下り、若葉町の西・港南の近くを通って、湾岸線と並ぶ連絡橋で空港島へ渡ります。市町村の境界（一点鎖線）と区の境界（点線）は、駅の所在地を元に、川や尾根に沿うように引いた仮の線です。駅から離れた所は名前のない別の市町村としています。地名は所在地・周辺施設から取り、新しく付けた名前には（仮）を付けました。太線は複線、細線は単線、破線は地下・トンネル、白い太線は橋梁です。拡大すると、線路・分岐・ホーム（茶色）・車止め（赤）・車庫を描きます。並びは配線図（犬村電鉄 線路配線図.html）から取り、駅の付近はホームが約150mになる縮尺、上下線の間は4m、ホームの幅は約5mに置き直しました。分岐の長さは配線図の形のままなので実際の分岐器より短めです。犬塚車庫・就島車庫は配線図では横に折りたたんで描かれているので、引上線の先・駅の下り方に置き直しました（犬塚の入出庫線は配線図の説明から足したもの）。</p><div class="mapbox full"><div id="plan-map" class="mlmap" role="img" aria-label="平面図"></div></div><p class="cap">地図は MapLibre GL JS で描いています。ホイール・ピンチ・ボタンで拡大縮小、ドラッグで移動。駅名・地名は重ならない所だけ出し、拡大すると小さい名前・細かい等高線（20m）・線路とホームが出ます。</p>'
+             '<div class="legend"><span><i style="background:var(--c-main)"></i>本線</span><span><i style="background:var(--c-okumo)"></i>奥雲線（新狛野から）</span><span><i style="background:var(--c-hasu)"></i>蓮木線</span>'
+             '<span><i style="background:#dedbd6"></i>市街地</span><span><i style="background:#ebe9e5"></i>住宅地</span><span><i style="background:#e7dde6"></i>工場地帯</span><span><i style="background:#c6e6c1"></i>緑地</span>'
+             '<span><i style="background:#f0f0dd"></i>田畑</span><span><i style="background:#d6e9cc"></i>森林</span></div></section>')
     # 縦断図
     h.append('<section><h2>縦断図</h2><p class="note">上段はレール面（線）と地面（塗り）の高さで、縦は縮めずに伸ばしています。網かけは駅の範囲（平らで直線にする所）です。帯は構造、曲線（上が右・下が左、数字は半径m、濃い色は制限がかかる曲線）、勾配（‰。下り＝キロ程が増える向きに進んで上りが＋、L は平ら）です。下段の速度は、灰色の線がいまのダイヤの計算での最高速度（各停・急行・快速の両方向）、色の線がこの案の曲線と勾配を入れたときの最高速度、細い線が制限速度です。</p>')
     legend = ('<div class="legend">' + "".join(f'<span><i style="background:{COLORS[k]}"></i>{k}</span>' for k in ("地下", "高架", "盛土", "地平", "切取", "トンネル", "橋梁"))
@@ -712,7 +557,11 @@ def page(pm, ph, rows):
     h.append('<section><h2>検査の結果</h2><ul class="checks">')
     for okc, kind, msg in sorted(CHECKS, key=lambda c: c[0]):
         h.append(f'<li class="{"ok" if okc else "ng"}"><span>{"通過" if okc else "不合格"}</span><b>{kind}</b> {esc(msg)}</li>')
-    h.append("</ul></section></main><script>" + open(os.path.join(HERE, "mapzoom.js"), encoding="utf-8").read() + "</script></body></html>")
+    # 平面図（MapLibre GL JS。2026-11-30 本人「LibreMap を正式に採用」。前は SVG を mapzoom.js で拡大縮小していた）
+    dump = lambda d: json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+    h.append('</ul></section></main><script src="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/5.24.1/maplibre-gl.js"></script>'
+             f'<script>const LAND = {dump(GEO["land"])}; const RAIL = {dump(GEO["rail"])}; const BOUNDS = {dump(GEO["bounds"])};</script>'
+             "<script>" + open(os.path.join(HERE, "maplibre_map.js"), encoding="utf-8").read() + "</script></body></html>")
     return "\n".join(h)
 
 
@@ -725,6 +574,8 @@ def main():
     mf, mchecks = mapbg.build(S["map"], LN, {"本線": pm, "蓮木線": ph})
     MAPF.update(mf)
     for okc, kind, msg in mchecks: check(okc, kind, msg)
+    import mapgeo
+    GEO["land"], GEO["rail"], GEO["bounds"] = mapgeo.build(sys.modules[__name__], pm, ph, mf, os.path.join(HERE, "geo"))
     rows = runtimes()
     check(not SEGMISMATCH, "計算", f"曲線・勾配なしの計算が dia2/runtime.py の駅間の所要と一致（不一致 {len(SEGMISMATCH)}区間）")
     check(all(t0 == tref for _, _, _, t0, _, tref in rows), "計算", "曲線・勾配なしの計算の停車時間を含む所要が dia2 の run と一致")

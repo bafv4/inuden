@@ -105,7 +105,11 @@ svg .detail .t-shed { fill: var(--mute); fill-opacity: .35; }
 svg .xing { fill: var(--c-main); }
 svg.plan { background: var(--m-land); }
 svg .m-plateau { fill: var(--m-plateau); }
-svg .m-mtn1 { fill: var(--m-mtn1); } svg .m-mtn2 { fill: var(--m-mtn2); } svg .m-mtn3 { fill: var(--m-mtn3); }
+svg .m-cont { fill: none; stroke: #b89e74; stroke-opacity: .75; stroke-width: calc(0.7px * var(--k, 1)); stroke-linejoin: round; }
+svg .m-cont-i { stroke: #9a7b4e; stroke-opacity: .85; stroke-width: calc(0.6px * var(--k, 1)); }
+svg.zc .m-cont-i { stroke-width: calc(1.0px * var(--k, 1)); }   /* 拡大したら太く（縮小しているときは細く。2026-11-30 本人「縮小したときに残る等高線の太さを細く」） */
+svg .m-cont-m { display: none; stroke: #b9a07a; stroke-opacity: .8; stroke-width: calc(0.65px * var(--k, 1)); }
+svg.zc .m-cont-m { display: inline; }
 svg .m-town { fill: var(--m-town); } svg .m-core { fill: var(--m-core); }
 svg .m-sea { fill: var(--m-sea); }
 svg .m-coast { fill: none; stroke: var(--m-river-line); stroke-width: 1; }
@@ -132,6 +136,7 @@ svg .m-shinkansen-dash { fill: none; stroke: var(--m-halo); stroke-width: 2.2; s
 svg .ml-jr { font-size: 11px; font-weight: 500; }
 .mapbox.full { width: calc(100vw - 2 * max(16px, env(safe-area-inset-left, 0px))); margin-left: calc(50% - 50vw + max(16px, env(safe-area-inset-left, 0px))); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .mapbox.full svg.plan { display: block; width: 100%; height: auto; max-height: 88vh; }
+.mapbox.full .mlmap { width: 100%; height: min(88vh, 900px); }   /* MapLibre の地図（2026-11-30） */
 /* 平面図：線の太さと破線は、拡大の倍率 --k（＝1÷拡大率。mapzoom.js が手を止めたときに入れる）を掛けて、見た目を同じ太さに保つ。
    vector-effect: non-scaling-stroke は拡大のたびに全部の線を計算し直して重いので使わない（2026-11-29 本人「拡大すると重い」） */
 svg.plan { --k: 1; }
@@ -152,6 +157,8 @@ svg.plan .m-bnd-ward { stroke-width: calc(1px * var(--k)); stroke-dasharray: cal
 svg.plan .m-yard { stroke-width: calc(0.6px * var(--k)); }
 svg.plan .m-jr { stroke-width: calc(3.2px * var(--k)); }
 svg.plan .m-jr-dash { stroke-width: calc(1.6px * var(--k)); stroke-dasharray: calc(7px * var(--k)) calc(7px * var(--k)); }
+svg.plan .m-jr-tun-bg { fill: none; stroke: var(--m-land); stroke-width: calc(3.6px * var(--k)); stroke-linecap: butt; }
+svg.plan .m-jr-tun { fill: none; stroke: var(--m-jr); stroke-width: calc(1.3px * var(--k)); stroke-dasharray: calc(4px * var(--k)) calc(3px * var(--k)); stroke-linecap: butt; }
 svg.plan .m-shinkansen { stroke-width: calc(4.2px * var(--k)); }
 svg.plan .m-shinkansen-dash { stroke-width: calc(2.2px * var(--k)); stroke-dasharray: calc(14px * var(--k)) calc(6px * var(--k)); }
 .mapbox { overflow: hidden; }
