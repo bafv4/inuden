@@ -12,7 +12,7 @@ from morning_run import *
 from config import Config
 from rules import Checker
 from train import Train
-from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
+from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄町）に読みかえる
 cfg = Config.load(os.path.join(D2, "inuden.toml")); ck = Checker(cfg)
 for fn in files:
     tr = pickle.load(open(fn, "rb"))[0]

@@ -14,7 +14,7 @@ from config import Config
 from runtime import Runtime
 from pattern import Pattern, Cls, U
 from ortools.sat.python import cp_model
-from legacy_names import n            # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
+from legacy_names import n            # legacy の駅名（高砂町）をいまの駅名（栄町）に読みかえる
 
 SVC = {"線内": 3, "奥雲線": 4}
 MISMATCH = []

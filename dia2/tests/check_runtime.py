@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.pat
 sys.path.insert(0, os.path.dirname(HERE))
 from config import Config
 from runtime import Runtime
-sys.path.insert(0, HERE); import legacy_names    # legacy の駅名（高砂町）といまの駅名（栄）の読みかえ
+sys.path.insert(0, HERE); import legacy_names    # legacy の駅名（高砂町）といまの駅名（栄町）の読みかえ
 
 ROUTES = [("各停", "軒屋", "秋田台"), ("各停", "軒屋", "高島"), ("各停", "軒屋", "犬塚"), ("各停", "軒屋", "奥雲温泉"),
           ("急行", "軒屋", "犬塚"), ("急行", "軒屋", "蓮木市"), ("快速", "軒屋", "犬塚"), ("快速", "軒屋", "奥雲温泉"),

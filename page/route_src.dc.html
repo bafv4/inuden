@@ -141,7 +141,7 @@ class Component extends DCLogic {
   renderVals() {
     var main = [
       ['軒屋','Nokiya','EKT'],['土佐浜','Tosahama','EK'],['大手通','Otedori','EK'],
-      ['裏町','Uramachi','EK'],['栄','Sakae','EK'],['千代町','Sendaicho','EK'],
+      ['裏町','Uramachi','EK'],['栄町','Sakaemachi','EK'],['千代町','Sendaicho','EK'],
       ['境橋','Sakaibashi','EKT'],['新犬村','Shin-Inumura','EKT'],['船場町','Sembacho',''],
       ['錦町','Nishikicho',''],['羅丹庵','Ranian',''],['学院前','Gakuin-mae','E'],
       ['瑞法院','Zuihoin',''],['本位堂','Hon-ido',''],['城見台','Shiromidai',''],
@@ -213,7 +213,7 @@ class Component extends DCLogic {
       chuo: ['中央線', '#3FA34D', '#FFFFFF', '#3FA34D', 42],
       aoboshi: ['あおぼし', '#DCEBF8', '#2F5A8A', '#4F7FB3', 46]
     };
-    var transfer = { '軒屋': ['kaigan'], '栄': ['nanboku', 'aoboshi'], '境橋': ['chuo'], '新犬村': ['jr', 'chuo'] };
+    var transfer = { '軒屋': ['kaigan'], '栄町': ['nanboku', 'aoboshi'], '境橋': ['chuo'], '新犬村': ['jr', 'chuo'] };
     var chips = [];
     main.forEach(function (s, i) {
       (transfer[s[0]] || []).forEach(function (k, n) {

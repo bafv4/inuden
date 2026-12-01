@@ -17,7 +17,7 @@ from morning import link_nl
 from config import Config
 from rules import Checker
 from train import Train
-from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄）に読みかえる
+from legacy_names import n, nw         # legacy の駅名（高砂町）をいまの駅名（栄町）に読みかえる
 
 cfg = Config.load(os.path.join(D2, "inuden.toml")); cfg.rules["headway_diff"] = HW; cfg.rules["named_links"] = "fifo"; cfg.st("秋田台")["turn"].pop("cross_siding", None); cfg.st("新犬村")["turn"] = dict(cfg.raw["station_default"]["turn"]); cfg.st("学院前")["turn"].pop("stay_notes", None)   # これまでの判定と同じ組み合わせ方・渡りの見方
 cfg.st("新狛野")["sidings"] = 12; cfg.st("犬塚")["sidings"] = 3     # これまでのダイヤの設備（狛野車庫が新狛野にあった。2026-11-23 本人が車庫を犬塚へ移したので、照合だけ前の設備に戻す）
