@@ -893,11 +893,36 @@ def build(cfg, LN, full):
             q = (pts[-1][0] + 0.1 * h[0], pts[-1][1] + 0.1 * h[1]); pts.append(q); sacc += 0.1
             if seaside(q) or not (box[0] < q[0] < box[1] and box[2] < q[1] < box[3]): break
         return pts
+    def along(p0, ctrl):
+        """p0 から ctrl（平面図の東・北 km）の点を通る線：Chaikin でなめらかにして、0.1km ごとの点にする（駅は始まりからの距離で置くので）"""
+        P_ = [p0] + [tuple(q) for q in ctrl]
+        for _ in range(4):
+            Q_ = [P_[0]]
+            for a_, b_ in zip(P_, P_[1:]): Q_ += [(0.75 * a_[0] + 0.25 * b_[0], 0.75 * a_[1] + 0.25 * b_[1]), (0.25 * a_[0] + 0.75 * b_[0], 0.25 * a_[1] + 0.75 * b_[1])]
+            P_ = Q_ + [P_[-1]]
+        out = [P_[0]]; acc = 0.0
+        for a_, b_ in zip(P_, P_[1:]):
+            L_ = math.hypot(b_[0] - a_[0], b_[1] - a_[1]); t_ = 0.0
+            while acc + (L_ - t_) >= 0.1 - 1e-9:
+                t_ += 0.1 - acc; acc = 0.0; f_ = t_ / L_; out.append((a_[0] + (b_[0] - a_[0]) * f_, a_[1] + (b_[1] - a_[1]) * f_))
+            acc += L_ - t_
+        return out
     F["jr"] = []; F["yard"] = []; jrst = {}      # jrst：JR の駅名 → (位置, その先の線の向き)
     for jr in sorted(cfg.get("jr", []), key=lambda j: j["kind"] == "branch"):
         if jr["kind"] == "branch":
             # 支線：本線の JR の駅から分かれて toward の向きへ（2026-11-29 本人「蓮川駅から内陸方面へ分岐してそのまま西側へ」）
             p0, h0 = jrst[jr["from_station"]]
+            if "path" in jr:
+                # 通る所を点で決める支線（2026-12-02 本人「JR在来線の北側について、新犬村で分岐して海側を走る路線を作ってください」）
+                pts = along(p0, jr["path"]); bad, okn = jr_cross(pts)
+                wet = sum(1 for q in pts if seaside(q))
+                checks.append((not bad and not wet, "地図", f"{jr['name']}が犬電と平面で交わらず、海にかからない（{jr['from_station']}から{len(pts) * 0.1:.0f}km、立体交差 {okn}か所" + ("" if not bad else f"、平面で交わる所 {bad[:3]}") + (f"、海の中の点 {wet}" if wet else "") + "）"))
+                F["jr"].append((jr["name"], "jr", pts))
+                F["labels"].append((jr["name"], "jr", pts[min(len(pts) - 1, 120)]))
+                for dkm, nm_, *fl in jr.get("stops", []):
+                    i = int(round(dkm / 0.1))
+                    if i < len(pts) - 3 and not seaside(pts[i]): F["jrstn"].append((nm_, pts[i], False))
+                continue
             tw = unit(tuple(jr["toward"])); best = None
             # 山地を避ける（2026-11-29 本人「奥雲山地を南に迂回するように」）：山の丸（裾野まで）に 0.4km の余白を足したもの
             avoid = []
@@ -929,7 +954,8 @@ def build(cfg, LN, full):
         v = rot(t, c["angle"]); bend0 = jr.get("bend", 0)
         best = None
         for bend in ([bend0, -bend0, bend0 * 0.5, -bend0 * 0.5, bend0 * 1.6, -bend0 * 1.6, 0] if jr["kind"] == "jr" else [bend0]):
-            f1 = run(p, v, rot(v, bend)); vb = (-v[0], -v[1]); f0 = run(p, vb, rot(vb, bend))
+            f1 = along(p, jr["path_fwd"]) if "path_fwd" in jr else run(p, v, rot(v, bend))   # path_fwd＝北側の通る所を点で決める（2026-12-02 本人「在来線は今よりも山手側を通るように」）
+            vb = (-v[0], -v[1]); f0 = run(p, vb, rot(vb, bend))
             pts = f0[::-1] + f1[1:]
             bad, okn = jr_cross(pts)
             if best is None or len(bad) < len(best[1]): best = (pts, bad, okn, f0, f1)
@@ -941,7 +967,9 @@ def build(cfg, LN, full):
             checks.append((True, "地図", f"{jr['name']}は全線高架として、犬電と立体交差する（{okn + len(bad)}か所。新犬村で直角に交わる）"))
         F["jr"].append((jr["name"], jr["kind"], pts))
         F["labels"].append((jr["name"], "jr", f1[min(len(f1) - 1, 70)]))
-        if jr.get("station"): F["jrstn"].append((jr["station"], p, True))   # 駅名に「駅」を付けない（2026-12-01 本人「駅名の表示に「駅」がつかないように」）
+        if jr.get("station"):
+            F["jrstn"].append((jr["station"], p, True))
+            jrst[jr["station"]] = (p, unit((f1[1][0] - f1[0][0], f1[1][1] - f1[0][1])))   # 交わる所の駅からも支線を出せるように   # 駅名に「駅」を付けない（2026-12-01 本人「駅名の表示に「駅」がつかないように」）
         for key, path_ in (("stops_fwd", f1), ("stops_back", f0)):
             for dkm, nm_, *fl in jr.get(key, []):
                 i = int(round(dkm / 0.1))
