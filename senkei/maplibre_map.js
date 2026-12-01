@@ -1,6 +1,11 @@
 // 線形のページの平面図（MapLibre GL JS 5.24.1。2026-11-30 本人「LibreMap を正式に採用」）。make_senkei.py がページに埋め込む。
 // LAND・RAIL（GeoJSON）と BOUNDS（最初に見せる範囲）は、この前に置く。地名は glyphs を書かず、端末のフォント（FONT）で描く。
 (() => {
+// 道路網をいったん描かない（2026-12-02 本人「道路網はいったん表示しないようにしてください」）。データ（mapbg.py の道路・検査）はそのまま残し、
+// 地図に渡す前に高速道路・一般道路・ランプ・IC・道路の名前を外す。SHOW_ROADS を true にすればまた描く
+const SHOW_ROADS = false;
+const ROAD_K = ["road", "road-name", "roadbridge", "road-tunnel", "street", "ramp", "ic"];
+if (!SHOW_ROADS) RAIL.features = RAIL.features.filter(f => !ROAD_K.includes(f.properties.k));
 // 長さ（m）→ 画面の px。ズーム z の1px は 40075016.686 /(512・2^z) m（赤道上）。km で決まる幅（川・線路の間隔）に使う
 const C = 40075016.686;
 const mw = (getW, minPx = 0, z0 = 6, z1 = 22) => ["interpolate", ["exponential", 2], ["zoom"],
