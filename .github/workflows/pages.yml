@@ -1,6 +1,6 @@
-# 停車駅のご案内（路線図）・ダイヤ・車両運用表・発車標のページを GitHub Pages に公開する。
-#   master に push するたびに、page/ から公開する4つのページと入口（page/index.html）だけを集めて出す。
-#   ページは手元で書き出したもの（page/*.html）をそのまま使い、ここでは作り直さない。
+# 停車駅のご案内（路線図）・ダイヤ・車両運用表・発車標・線形の案のページを GitHub Pages に公開する。
+#   master に push するたびに、page/ から公開する4つのページと入口（page/index.html）、senkei/ の線形の案（senkei.html）だけを集めて出す。
+#   ページは手元で書き出したもの（page/*.html・senkei/senkei.html）をそのまま使い、ここでは作り直さない。
 #   初回は、リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にしておくこと。
 name: Pages
 
@@ -32,6 +32,7 @@ jobs:
         run: |
           mkdir _site
           cp page/index.html page/route.html page/dia_all.html page/unyo.html page/board.html _site/
+          cp senkei/senkei.html _site/   # 線形の案（平面図・縦断図。python senkei/make_senkei.py で書き出す。ページの中に地図のデータも入っている）
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
