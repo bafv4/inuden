@@ -210,6 +210,8 @@ const ROWS=[
   {l:"軒屋 到着",get:p=>p.gap["軒屋着"],f:ms,b:1},
   {l:"犬塚 発車",get:p=>p.gap["犬塚発"],f:ms,b:1},
   {l:"犬塚 到着",get:p=>p.gap["犬塚着"],f:ms,b:1},
+  ...(P.some(p=>p.sp&&Object.keys(p.sp).length)?[{cap:"新犬村の発車の間隔（種別ごと、最短〜最長）"},
+    ...["D","U"].flatMap(d=>["快速","急行","各停"].map(k=>({l:`${d==="D"?"下り":"上り"} ${k}`,get:p=>p.sp&&p.sp[d+k]?p.sp[d+k]:null,f:v=>`${ms(v[0])}〜${ms(v[1])}`})))]:[]),
   {cap:"発車の位置（15分枠の中で、何分何秒に出るか）"},
   {l:"下り 快速",s:"軒屋発",get:p=>off(p,"2D"),f:ms},
   {l:"下り 急行",get:p=>off(p,"1D"),f:ms},

@@ -201,6 +201,7 @@ class Pattern:
         m.cum_build(self.cap_of)
         self._terminals(m, C)
         self._even(m, C)
+        self._spacing(m, C)
         parts = self._score(m, C, over)
         info["parts"] = parts; info["over"] = over
         return m, info
@@ -223,6 +224,22 @@ class Pattern:
                     if ks and not ({g[i].kind, g[j].kind} & ks): continue
                     k = m.k(); d = m.iv(0, self.P - 1, "ev"); m.eq_units(ev(g[j]) - ev(g[i]) + m.per(k), d)
                     mm.add(U * V[d] >= gap); mm.add(U * (self.P - V[d]) >= gap)
+
+    def _spacing(self, m, C):
+        """[[build.spacing]]：その駅で、種別ごとの発車の間隔を均等割り（1時間÷本数）±tol 秒に収める（決まり。支線の系統は除く）。
+        kinds・dirs を書くとその種別・向きだけ。2026-12-02 本人「新犬村で各種別の間隔がある程度一定になるようにして欲しい」（複々線の試作で、本線の各停と蓮木線の各停が続けて走っていた）。
+        並びは枠の順（同じ枠は系統の順）。同じ種別の系統が2つあっても、どちらが先かはオフセットで決まるので、この並びで調べれば足りる"""
+        for e in self.cfg.raw.get("build", {}).get("spacing", []):
+            X = e["station"]; tol = e["tol"]
+            drs = [{"上り": "U", "下り": "D"}.get(d, d) for d in e.get("dirs", ["下り", "上り"])]
+            for dr in drs:
+                for kind in e.get("kinds", self.cfg.raw["kinds"]["order"]):
+                    g = sorted([c for c in C if X in c.idx and c.dir == dr and c.kind == kind and not c.note and (c.stop[X] or c.o == X)], key=lambda c: (c.frame, c.svc))
+                    if len(g) < 2: continue
+                    ideal = self.H / len(g)
+                    for i in range(len(g)):
+                        a, b = g[i], g[(i + 1) % len(g)]
+                        k = m.k(); m.rng(b.dep(X) - a.dep(X) + m.per(k), ideal - tol, ideal + tol)
 
     def _exception(self, c, x):
         for e in self.cfg.exceptions():

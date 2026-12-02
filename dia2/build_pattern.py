@@ -62,6 +62,8 @@ def main():
         cs, tc, pv = verify(pt, trains, 10 * 3600, 13 * 3600)
         ok = not (cs or tc or pv)
         print(f"   上り {u * U}秒：評価 {tot:.1f} {parts}  {s.status_name(st)}  判定 競合{len(cs)}・終点{len(tc)}・方針{len(pv)}")
+        for c in (cs + tc)[:4]: print("      ", c[0], fmt(c[1]), c[2], c[3])       # 判定で引っかかったもの（モデルと判定の食い違いを探すため）
+        for v in pv[:4]: print("      ", v[0], v[1], v[2], v[3])
         if ok and (best is None or tot < best[0]):
             best = (tot, parts, u, sol, C, info, s, trains, s.status_name(st))
     if best is None: print("保存できる解がなかった"); sys.exit(1)

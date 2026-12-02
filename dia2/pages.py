@@ -130,6 +130,12 @@ def pattern(label, folder):
         if x not in t._i: continue
         k = f"{svc[t.tag]}{t.dir}"; v = round(t.dep(x)) % 900
         off[k] = min(off.get(k, v), v)
+    sp = {}             # 新犬村の発車の間隔（種別ごと・向きごと、10時台に新犬村を出る列車。支線の系統は除く）：[最短, 最長]（2026-12-02 本人「新犬村で各種別の間隔がある程度一定に」）
+    for dr in ("D", "U"):
+        for kd in cfg.raw["kinds"]["order"]:
+            xs = sorted({round(t.dep("新犬村")) % 3600 for t in tr if t.dir == dr and t.kind == kd and "新犬村" in t._i and t.stopped("新犬村") and not notes[id(t)] and W0 <= t.dep("新犬村") < W1})
+            if len(xs) > 1:
+                gs = [(xs[(i + 1) % len(xs)] - xs[i]) % 3600 for i in range(len(xs))]; sp[dr + kd] = [min(gs), max(gs)]
     trains = []
     bj = os.path.join(folder, "bansen.json"); TRK = {}       # 番線（bansen.py の結果があれば）
     if os.path.exists(bj):
@@ -139,7 +145,7 @@ def pattern(label, folder):
         if t.dep(t.o) > DW[1] or t.arr(t.d) < DW[0]: continue
         trains.append({"id": f"t{i}", "kind": t.kind, "o": t.o, "d": t.d, "dir": t.dir, "note": notes[id(t)], "line": line_map(cfg, t), "rows": rows(t, TRK.get(id(t))), "cars": t.cars, "kai": t.note == "車両回送"})
     return {"label": label, "file": f"{os.path.relpath(folder).replace(os.sep, '/')}（{cfn}）", "how": pj.get("作り方", ""), "state": pj.get("状態", ""),
-            "off": off, "m": m, "n": len(hour), "ev": ev, "gap": gap, "waits": waits, "ov": ov, "xf": xf, "trains": trains,
+            "off": off, "sp": sp, "m": m, "n": len(hour), "ev": ev, "gap": gap, "waits": waits, "ov": ov, "xf": xf, "trains": trains,
             "score": cfg.raw["score"], "quad": bool(cfg.raw.get("quad")), "even": cfg.raw.get("build", {}).get("even", []), "nohold": {k: v for k, v in cfg.policy.items() if k.startswith("no_hold")}}
 
 
