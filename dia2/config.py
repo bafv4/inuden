@@ -105,10 +105,72 @@ class Config:
             d.update(s); d["turn"] = turn; self._st[name] = d
         return self._st[name]
 
+    # ---- 線路別の複々線（[[quad]]。2026-12-02 本人「学院前〜新犬村間を複々線にして緩急を分離した場合を試作したい」）
+    # line の from〜to の駅間は、種別ごとに別の線（tracks＝線の名前 → その線を走る種別）を走る。
+    # 区間の中の駅（両端を除く）は、stopping の線にだけホームがあり（線の数は駅の platforms）、ほかの線は通るだけ（1線）。
+    # 両端の駅は、駅の groups の track（その線から入るホームの線のまとまり）で分ける。設定に [[quad]] がなければ何も変わらない。
+    def _quad(self):
+        if hasattr(self, "_qe"): return
+        self._qe = {}; self._qs = {}
+        for q in self.raw.get("quad", []):
+            ln = next(L for L in self.raw["line"] if L["name"] == q["line"])
+            names = [s for s, _ in ln["stations"]]
+            i, j = sorted((names.index(q["from"]), names.index(q["to"])))
+            seg = names[i:j + 1]
+            for a, b in zip(seg, seg[1:]): self._qe[(a, b)] = self._qe[(b, a)] = q
+            for x in seg[1:-1]: self._qs[x] = q
+
+    @staticmethod
+    def quad_track(q, kind):
+        """複々線 q で、その種別が走る線の名前"""
+        for name, kinds in q["tracks"].items():
+            if kind in kinds: return name
+        return q.get("default", next(iter(q["tracks"])))
+
+    def edge_track(self, kind, a, b):
+        """駅間 a→b でその種別が走る線（複々線の区間でなければ None）"""
+        self._quad(); q = self._qe.get((a, b))
+        return None if q is None else self.quad_track(q, kind)
+
+    def inner_track(self, x, kind):
+        """複々線の区間の中の駅 x でその種別が走る線（区間の中の駅でなければ None）"""
+        self._quad(); q = self._qs.get(x)
+        return None if q is None else self.quad_track(q, kind)
+
+    def kind_track(self, kind):
+        """どれかの複々線でその種別が走る線（複々線がなければ None。両端の駅の groups の track と比べる）"""
+        qs = self.raw.get("quad", [])
+        return self.quad_track(qs[0], kind) if qs else None
+
+    def track_cap(self, x, track):
+        """複々線の区間の中の駅 x の、その線の数（ホームのある線は駅の platforms、ほかは通るだけで1）"""
+        self._quad(); q = self._qs[x]; s = self.st(x)
+        return s.get("platforms", 1) if track == q.get("stopping") else 1
+
+    def key_cap(self, key):
+        """駅の在線を数える組（rules.Checker.key の形）の線の数"""
+        if len(key) == 4 and key[2] == "線": return self.track_cap(key[0], key[3])
+        s = self.st(key[0]); return s.get("platforms_total", s.get("platforms", 1))
+
+    def group_of(self, x, kind, o, d):
+        """線を分けて使う駅（groups）で、その列車（種別・始発・終着）が使う線のまとまりの名前。
+        まとまりの line（その路線だけにある駅を始発・終着とする列車）か track（その種別が走る複々線の線）が合えばそこ、どれにも合わなければ最後のまとまり"""
+        gs = self.st(x)["groups"]; trk = None
+        for g in gs:
+            if "line" in g:
+                only = self.line_only(g["line"])
+                if o in only or d in only: return g["name"]
+            if "track" in g:
+                if trk is None: trk = self.kind_track(kind)
+                if trk == g["track"]: return g["name"]
+        return gs[-1]["name"]
+
     def line_only(self, line):
         """その路線だけにある駅（ほかの路線と共有する駅を除く）"""
+        if not hasattr(self, "_lo"): self._lo = {}
+        if line in self._lo: return self._lo[line]
         for ln in self.raw["line"]:
-            if ln["name"] == line: return {s for s, _ in ln["stations"] if len(self.order[s]) == 1}
+            if ln["name"] == line: self._lo[line] = {s for s, _ in ln["stations"] if len(self.order[s]) == 1}; return self._lo[line]
         raise KeyError(line)
 
     def single_blocks(self):

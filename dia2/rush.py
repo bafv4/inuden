@@ -44,7 +44,7 @@ class Rush(Pattern):
         def holds_var(c):
             hm = lim(c.kind)
             if c.kind == "急行" and pol.get({"U": "no_hold_express_up", "D": "no_hold_express_down"}[c.dir]): hm = 0
-            c.hold = {x: m.iv(0, hm, "h") for x in c.route[1:-1] if c.stop[x] and x in self.oc and hm}; c.hmax = hm * len(c.hold)
+            c.hold = {x: m.iv(0, hm, "h") for x in c.route[1:-1] if c.stop[x] and self.can_pass(x, c) and hm}; c.hmax = hm * len(c.hold)
         for i, t in enumerate(inwin):
             c = Cls(cfg, rt, t.dir, t.kind, t.o, t.d, i, t.note, add=t.add); c.svc = None; c.tr = t
             d0 = int(round(t.dep(t.o) / U)); assert abs(d0 * U - t.dep(t.o)) < 1e-6

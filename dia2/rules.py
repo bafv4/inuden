@@ -36,13 +36,11 @@ class Checker:
 
     # ---- 駅の線のまとまり
     def key(self, x, dir, t):
+        trk = self.cfg.inner_track(x, t.kind)
+        if trk is not None: return (x, dir, "線", trk)          # 複々線の区間の中の駅：線ごとに数える（cfg.key_cap）
         s = self.cfg.st(x)
         if "platforms_total" in s: return (x, "*")
-        if "groups" in s:
-            for g in s["groups"]:
-                only = self.cfg.line_only(g["line"])
-                if t.o in only or t.d in only: return (x, dir, g["name"])
-            return (x, dir, s["groups"][-1]["name"])
+        if "groups" in s: return (x, dir, self.cfg.group_of(x, t.kind, t.o, t.d))
         return (x, dir)
 
     def turn_key(self, x, dir):
@@ -117,8 +115,8 @@ class Checker:
         for t in trains:
             for a, b in zip(t.route, t.route[1:]):
                 if (a, b) in self.single_edges: continue
-                segs.setdefault((a, b), []).append(t)
-        for (a, b), L in segs.items():
+                segs.setdefault((a, b, self.cfg.edge_track(t.kind, a, b)), []).append(t)      # 複々線の区間は線ごと（ほかは None）
+        for (a, b, _), L in segs.items():
             L = sorted(L, key=lambda t: t.dep(a))
             for A, B in zip(L, L[1:]):
                 gd = B.dep(a) - A.dep(a); ga = B.arr(b) - A.arr(b); nd = self.need_dep(A, B, a, b); na = self.need_arr(A, B, a, b)
@@ -149,7 +147,7 @@ class Checker:
                         if not any(not (b <= x or a >= y) for x, y in inner + extra): extra.append((a, b)); continue
                         out.append(("occ", a, X, [z[2] for z in M if z[0] < b and z[1] > a] + [z[2] for z in H if z[0] < b and z[1] > a]))
         for k, L in occ.items():
-            X = k[0]; s = self.cfg.st(X); cap = s.get("platforms_total", s.get("platforms", 1))
+            X = k[0]; cap = self.cfg.key_cap(k)
             ev = sorted([(a, 1, t) for a, b, t in L] + [(b, -1, t) for a, b, t in L], key=lambda z: (z[0], z[1]))
             cur = []
             for tm, kk, t in ev:
@@ -201,9 +199,20 @@ class Checker:
         out.sort(key=lambda c: c[1]); return out
 
     # ---- 待避（抜く列車 A, 抜かれる列車 B, 駅, 乗り換えができるか）
-    @staticmethod
-    def overtakes(trains):
-        out = []; by = {}
+    def parallel_at(self, A, B, x):
+        """A と B が x の手前か先の駅間で、複々線の別の線を走る（x での順序の入れ替わりは、待たずに並んで走った結果）"""
+        def ed(t, j):
+            i = t.index(x) + j
+            if not 0 <= i < len(t.route): return None
+            a, b = (t.route[i], x) if j < 0 else (x, t.route[i])
+            return self.cfg.edge_track(t.kind, a, b)
+        for j in (-1, 1):
+            ta, tb = ed(A, j), ed(B, j)
+            if ta is not None and tb is not None and ta != tb: return True
+        return False
+
+    def overtakes(self, trains):
+        out = []; by = {}; quad = bool(self.cfg.raw.get("quad"))
         for t in trains: by.setdefault(t.dir, []).append(t)
         for L in by.values():
             for B in L:
@@ -211,7 +220,9 @@ class Checker:
                     if not B.stopped(x): continue
                     for A in L:
                         if A is B or x not in A._i or x in (A.o, A.d): continue
-                        if B.arr(x) < A.arr(x) and A.dep(x) < B.dep(x): out.append((A, B, x, A.stopped(x)))
+                        if B.arr(x) < A.arr(x) and A.dep(x) < B.dep(x):
+                            if quad and self.parallel_at(A, B, x): continue      # 複々線の別の線どうしは待避にしない
+                            out.append((A, B, x, A.stopped(x)))
         return out
 
     # ---- 本人の方針と例外の待ち

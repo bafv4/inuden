@@ -132,16 +132,19 @@ class Pattern:
         s = self.cfg.st(x); return s.get("platforms_total", s.get("platforms", 1))
 
     def cap_of(self, key):
+        if len(key) == 4: return self.cfg.key_cap(key)           # 複々線の区間の中の駅（線ごと）
         s = self.cfg.st(key[0])
         return s.get("platforms_total", s.get("platforms", 1)) if len(key) == 2 else 1
 
+    def can_pass(self, x, c):
+        """x でその列車の順序が入れ替われるか（その列車の使う線が2本以上）。複々線の区間の中の駅は、その種別の線の数で見る"""
+        trk = self.cfg.inner_track(x, c.kind)
+        if trk is not None: return self.cfg.track_cap(x, trk) >= 2
+        return x in self.oc
+
     def group_of(self, c, x):
         """線を分けて使う駅（groups）で、その列車が使う線のまとまり"""
-        gs = self.cfg.st(x)["groups"]
-        for g in gs:
-            only = self.cfg.line_only(g["line"])
-            if c.o in only or c.d in only: return g["name"]
-        return gs[-1]["name"]
+        return self.cfg.group_of(x, c.kind, c.o, c.d)
 
     # ---- 型を組み立てる（設定ファイルの [[service]]）
     def canonical(self):
@@ -178,7 +181,7 @@ class Pattern:
                 if c.kind == "急行" and pol.get({"U": "no_hold_express_up", "D": "no_hold_express_down"}[c.dir]): hm = 0
                 c.hold = {}
                 for x in c.route[1:-1]:
-                    if not (c.stop[x] and x in self.oc): continue
+                    if not (c.stop[x] and self.can_pass(x, c)): continue
                     ex = self._exception(c, x)
                     if ex is not None: c.hold[x] = m.iv(ex // U, ex // U, "h"); continue
                     if hm: c.hold[x] = m.iv(0, hm, "h")
@@ -286,6 +289,7 @@ class Pattern:
                     k = m.k(); m.ge(tr[j][0] - tr[i][1] + m.per(k), 0); m.ge(tr[i][0] - tr[j][1] - m.per(k), -H)
                     sk[tr[i][2].key, tr[j][2].key, (x, y)] = k
         over = []
+        cfg = self.cfg; bo = cfg.policy.get("branch_order") and cfg.policy.get("no_same_kind_overtake")
         for dr in ("D", "U"):
             cl = [c for c in C if c.dir == dr]
             for a_i in range(len(cl)):
@@ -293,9 +297,14 @@ class Pattern:
                     ci, cj = cl[a_i], cl[b_i]
                     if self.skip and self.skip(ci, cj): continue
                     sj = set(zip(cj.route, cj.route[1:])); k = None; prev = False; cur = None; kprev = None
+                    same = bo and ci.kind == cj.kind
                     for a, b in zip(ci.route, ci.route[1:]):
                         sec = edge_block.get((a, b))
-                        if (a, b) not in sj or (sec and (ci.key, cj.key, sec) not in sk): prev = False; k = None; cur = None; continue
+                        if (a, b) not in sj or (sec and (ci.key, cj.key, sec) not in sk) or cfg.edge_track(ci.kind, a, b) != cfg.edge_track(cj.kind, a, b):
+                            # 駅間を共にしない（複々線の別の線もここ）。branch_order：同じ種別どうしが a で分かれるとき、a に着いた順のまま出る
+                            if same and prev and k is not None and not sec and ci.through(a) and cj.through(a):
+                                m.rng(cj.dep(a) - ci.dep(a) + m.per(k), 0, H)
+                            prev = False; k = None; cur = None; continue
                         if sec:
                             if sec != cur:
                                 k2 = sk[ci.key, cj.key, sec]
@@ -303,9 +312,11 @@ class Pattern:
                                 k = k2; cur = sec
                             prev = True; continue
                         cur = None; changed = None
-                        if k is None or a in self.oc:
+                        if k is None or self.can_pass(a, ci):
                             k2 = m.k()
                             if k is not None and prev: over.append((ci, cj, a, k, k2)); changed = (k, k2)
+                            elif k is None and same and ci.through(a) and cj.through(a):       # branch_order：別の駅間から a で合流する同じ種別どうしは、a に着いた順のまま出る
+                                m.rng(cj.arr(a) - ci.arr(a) + m.per(k2), 0, H)
                             k = k2
                         elif ci.through(a) and cj.through(a):        # 線が1本の駅：止まる列車も通る列車も、在線が重ならない（rules.Checker の駅の在線と同じ）
                             (si, ei), (sj_, ej) = ci.iv(a, self.pad, self.pre), cj.iv(a, self.pad, self.pre)
@@ -337,9 +348,10 @@ class Pattern:
         gak = {}
         for c in C:
             for x in c.route[1:-1]:
-                if x not in self.oc: continue
-                s0, e0 = c.iv(x, self.pad, self.pre); st = self.cfg.st(x)
-                if "groups" in st: gak.setdefault((x, c.dir, self.group_of(c, x)), []).append((c, s0, e0))
+                if not self.can_pass(x, c): continue
+                s0, e0 = c.iv(x, self.pad, self.pre); st = self.cfg.st(x); trk = self.cfg.inner_track(x, c.kind)
+                if trk is not None: m.cum_add((x, c.dir, "線", trk), s0, e0)        # 複々線の区間の中の駅：線ごと
+                elif "groups" in st: gak.setdefault((x, c.dir, self.group_of(c, x)), []).append((c, s0, e0))
                 else: m.cum_add((x, "*") if "platforms_total" in st else (x, c.dir), s0, e0)
         return gak
 
