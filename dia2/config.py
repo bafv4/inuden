@@ -165,6 +165,13 @@ class Config:
                 if trk == g["track"]: return g["name"]
         return gs[-1]["name"]
 
+    def turn_group(self, x, t=None):
+        """折返し・始発・終着の在線を数える線のまとまり：turn の group、なければ、ホームを種別の線（track）で分ける駅（複々線の端）ではその列車のまとまり、どちらでもなければ None"""
+        s = self.st(x); g = s["turn"].get("group")
+        if g: return g
+        if t is not None and any("track" in gg for gg in s.get("groups", [])): return self.group_of(x, t.kind, t.o, t.d)
+        return None
+
     def line_only(self, line):
         """その路線だけにある駅（ほかの路線と共有する駅を除く）"""
         if not hasattr(self, "_lo"): self._lo = {}

@@ -103,8 +103,8 @@ class Rush(Pattern):
         """終点の折返し：並べただけの1日の折返しの組み合わせ（rules.Checker.link）のまま、在線を数える。動く列車がかかわる組は、折返しの時間が long_turn 以下ならホームで待ち、超えれば外へ出る"""
         mm = m.m; V = m.vars; LG = self.long; ck = Checker(self.cfg)
         links = ck.link(day); used = set()
-        def add(X, dir, s, e, pres=None):
-            st = self.cfg.st(X); g = st["turn"].get("group")
+        def add(X, dir, s, e, pres=None, t=None):         # t：その在線の列車（rules.Checker.turn_key と同じまとまり）
+            st = self.cfg.st(X); g = self.cfg.turn_group(X, t)
             if g: gak.setdefault((X, dir, g), []).append((None, s, e) if pres is None else (None, s, e, pres))
             else: m.cum_add((X, "*") if "platforms_total" in st else (X, dir), s, e, pres)
         involved = lambda t: t is not None and id(t) in c_of
@@ -116,7 +116,7 @@ class Rush(Pattern):
             if X in skip_at: continue
             dD = self._ev(D, c_of, X, False)
             if A is None:
-                add(X, D.dir, dD - tn["first_before"], dD + self.pad)
+                add(X, D.dir, dD - tn["first_before"], dD + self.pad, t=D)
                 if tn.get("cross_siding") and D.dir == "U" and not c_of[id(D)].fixed: self._cross(m, C, X, dD, None)
                 continue
             aA = self._ev(A, c_of, X, True)
@@ -124,22 +124,22 @@ class Rush(Pattern):
             sid = st.get("sidings", 0)
             if not movable:
                 lay = D.dep(X) - A.arr(X)
-                if not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and lay <= tn.get("stay_max", LG): add(X, A.dir, aA, dD + self.pad)
+                if not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and lay <= tn.get("stay_max", LG): add(X, A.dir, aA, dD + self.pad, t=A)
                 else:
-                    add(X, A.dir, aA, aA + tn["out_after"]); add(X, D.dir, dD - tn["back_before"], dD + self.pad)
+                    add(X, A.dir, aA, aA + tn["out_after"], t=A); add(X, D.dir, dD - tn["back_before"], dD + self.pad, t=D)
                     if sid and lay > tn["out_after"] + tn["back_before"]: m.cum_add((X, "留置", ""), aA + tn["out_after"], dD - tn["back_before"])      # 外で待つ編成は留置線を使う
                 continue
             if "turn" not in self.relax: m.ge(dD - aA, st["min_turn"])                     # 組み合わせを保つ
             if (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))):
-                add(X, A.dir, aA, aA + tn["out_after"]); add(X, D.dir, dD - tn["back_before"], dD + self.pad)
+                add(X, A.dir, aA, aA + tn["out_after"], t=A); add(X, D.dir, dD - tn["back_before"], dD + self.pad, t=D)
                 if sid:                                        # 外で待つあいだ留置線を使う（待つ時間が短く、出てすぐ戻るときは使わない）
                     bo = m.bv("bo"); m.ge(dD - aA, tn["out_after"] + tn["back_before"] + U, enf=[bo]); m.rng(dD - aA, None, tn["out_after"] + tn["back_before"], enf=[-bo])
                     m.cum_add((X, "留置", ""), aA + tn["out_after"], dD - tn["back_before"], bo)
                 continue
             bs = m.bv("bs"); bl = m.bv("bl"); mm.add(V[bs] + V[bl] == 1)
             m.rng(dD - aA, None, tn.get("stay_max", LG), enf=[bs]); m.ge(dD - aA, tn.get("stay_max", LG) + 1, enf=[bl])
-            add(X, A.dir, aA, dD + self.pad, bs)
-            add(X, A.dir, aA, aA + tn["out_after"], bl); add(X, D.dir, dD - tn["back_before"], dD + self.pad, bl)
+            add(X, A.dir, aA, dD + self.pad, bs, t=A)
+            add(X, A.dir, aA, aA + tn["out_after"], bl, t=A); add(X, D.dir, dD - tn["back_before"], dD + self.pad, bl, t=D)
             if sid: m.cum_add((X, "留置", ""), aA + tn["out_after"], dD - tn["back_before"], bl)
             if tn.get("cross_siding") and D.dir == "U": self._cross(m, C, X, dD, bl)
             if tn.get("cross_up") and D.dir == "U":
@@ -153,12 +153,12 @@ class Rush(Pattern):
             if t is not None and c.fixed: continue
             X = c.d
             if X in skip_at: continue
-            add(X, c.dir, c.arr(X), c.arr(X) + self.cfg.st(X)["turn"]["out_after"])       # 折り返さない到着（増発など）：着いて out_after で外へ
+            add(X, c.dir, c.arr(X), c.arr(X) + self.cfg.st(X)["turn"]["out_after"], t=c)       # 折り返さない到着（増発など）：着いて out_after で外へ
         for c in C:
             if c.tr is None or (not c.fixed and c.tr not in links):     # 増発・回送の始発：外（留置線・車庫）から入ってくる
                 X = c.o
                 if X in skip_at: continue
-                tn = self.cfg.st(X)["turn"]; add(X, c.dir, c.dep(X) - tn["first_before"], c.dep(X) + self.pad)
+                tn = self.cfg.st(X)["turn"]; add(X, c.dir, c.dep(X) - tn["first_before"], c.dep(X) + self.pad, t=c)
 
     def _cross(self, m, C, X, dD, enf):
         """下り側のホームから上り線へ渡って出る列車（時刻 dD）と、駅を通る列車の間を cross_window 秒あける"""

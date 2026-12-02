@@ -290,6 +290,7 @@ class Pattern:
                     sk[tr[i][2].key, tr[j][2].key, (x, y)] = k
         over = []
         cfg = self.cfg; bo = cfg.policy.get("branch_order") and cfg.policy.get("no_same_kind_overtake")
+        merge = bool(cfg.raw.get("quad"))         # 複々線のある設定：別の駅間（線）から合流する駅でも、着いた順と出る順の入れ替わり（待避）を見る
         for dr in ("D", "U"):
             cl = [c for c in C if c.dir == dr]
             for a_i in range(len(cl)):
@@ -315,8 +316,9 @@ class Pattern:
                         if k is None or self.can_pass(a, ci):
                             k2 = m.k()
                             if k is not None and prev: over.append((ci, cj, a, k, k2)); changed = (k, k2)
-                            elif k is None and same and ci.through(a) and cj.through(a):       # branch_order：別の駅間から a で合流する同じ種別どうしは、a に着いた順のまま出る
-                                m.rng(cj.arr(a) - ci.arr(a) + m.per(k2), 0, H)
+                            elif k is None and merge and ci.through(a) and cj.through(a):       # 別の駅間（複々線の別の線など）から a で合流する：a に着いた順を k1 で表し、出る順 k2 と比べる（待避・同じ種別の追い越し・待避のあとの発車）
+                                k1 = m.k(); m.rng(cj.arr(a) - ci.arr(a) + m.per(k1), 0, H - U)
+                                over.append((ci, cj, a, k1, k2)); changed = (k1, k2)
                             k = k2
                         elif ci.through(a) and cj.through(a):        # 線が1本の駅：止まる列車も通る列車も、在線が重ならない（rules.Checker の駅の在線と同じ）
                             (si, ei), (sj_, ej) = ci.iv(a, self.pad, self.pre), cj.iv(a, self.pad, self.pre)
@@ -358,8 +360,8 @@ class Pattern:
     def _turns(self, m, C, gak):
         """折返し（rules.Checker の link / turn_occ / 交差と同じ決まりを周期の形で）"""
         mm = m.m; V = m.vars; P = self.P; LG = self.long // U
-        def add(X, dir, s, e, pres=None):
-            st = self.cfg.st(X); g = st["turn"].get("group")
+        def add(X, dir, s, e, pres=None, c=None):        # c：その在線の列車（ホームを種別の線で分ける駅では、列車ごとのまとまり。rules.Checker.turn_key と同じ）
+            st = self.cfg.st(X); g = self.cfg.turn_group(X, c)
             if g: gak.setdefault((X, dir, g), []).append((None, s, e) if pres is None else (None, s, e, pres))
             else: m.cum_add((X, "*") if "platforms_total" in st else (X, dir), s, e, pres)
         for X in sorted(set(c.o for c in C) | set(c.d for c in C)):
@@ -367,8 +369,8 @@ class Pattern:
             A = [c for c in C if c.d == X]; Dp = [c for c in C if c.o == X]
             assert len(A) == len(Dp), f"{X} の1時間の着発本数が合わない（着{len(A)}・発{len(Dp)}）"
             if tn.get("always_out"):
-                for a in A: add(X, a.dir, a.arr(X), a.arr(X) + tn["out_after"])
-                for d in Dp: add(X, d.dir, d.dep(X) - tn["back_before"], d.dep(X) + self.pad)
+                for a in A: add(X, a.dir, a.arr(X), a.arr(X) + tn["out_after"], c=a)
+                for d in Dp: add(X, d.dir, d.dep(X) - tn["back_before"], d.dep(X) + self.pad, c=d)
                 continue
             n = len(A); mt = st["min_turn"] // U; x = {}; lay = {}; W = {}
             for a in A:
@@ -405,13 +407,13 @@ class Pattern:
                         lo = m.bv("lo"); hi = m.bv("hi")
                         mm.add(V[lay[a, d]] < mt).only_enforce_if(V[lo]); mm.add(V[lay[a, d]] > LG).only_enforce_if(V[hi])
                         mm.add_bool_or([V[lg[a, d]].negated(), V[lo], V[hi]])
-                    add(X, a.dir, a.arr(X), a.arr(X) + L({lay[a, d]: 1}, self.pad), sh[a, d])
+                    add(X, a.dir, a.arr(X), a.arr(X) + L({lay[a, d]: 1}, self.pad), sh[a, d], c=a)
             for a in A:
                 la = m.bv("la"); mm.add(V[la] == sum(V[lg[a, d]] for d in Dp))
-                add(X, a.dir, a.arr(X), a.arr(X) + tn["out_after"], la)
+                add(X, a.dir, a.arr(X), a.arr(X) + tn["out_after"], la, c=a)
             for d in Dp:
                 ld = m.bv("ld"); mm.add(V[ld] == sum(V[lg[a, d]] for a in A))
-                add(X, d.dir, d.dep(X) - tn["back_before"], d.dep(X) + self.pad, ld)
+                add(X, d.dir, d.dep(X) - tn["back_before"], d.dep(X) + self.pad, ld, c=d)
                 if tn.get("cross_up") and d.dir == "U":
                     sd = m.bv("sd"); mm.add(V[sd] == sum(V[sh[a, d]] for a in A))
                     for t in C:

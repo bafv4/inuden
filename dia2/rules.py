@@ -43,10 +43,10 @@ class Checker:
         if "groups" in s: return (x, dir, self.cfg.group_of(x, t.kind, t.o, t.d))
         return (x, dir)
 
-    def turn_key(self, x, dir):
+    def turn_key(self, x, dir, t=None):
         s = self.cfg.st(x)
         if "platforms_total" in s: return (x, "*")
-        g = s["turn"].get("group")
+        g = self.cfg.turn_group(x, t)          # t：その在線の列車（ホームを種別の線で分ける駅では、列車ごとのまとまりで数える）
         return (x, dir, g) if g else (x, dir)
 
     # ---- 折返しの対応づけ（着いた編成を、そのあと min_turn 以上たって出る列車へ、着いた順に）
@@ -85,8 +85,8 @@ class Checker:
             X = D.o; s = self.cfg.st(X); tn = s["turn"]
             if A is not None: used.add(A)
             stay = tn.get("stay_max", self.long)
-            if A is None: add(self.turn_key(X, D.dir), D.dep(X) - tn["first_before"], D.dep(X) + self.pad, D)
-            elif not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and D.dep(X) - A.arr(X) <= stay: add(self.turn_key(X, A.dir), A.arr(X), D.dep(X) + self.pad, D)
+            if A is None: add(self.turn_key(X, D.dir, D), D.dep(X) - tn["first_before"], D.dep(X) + self.pad, D)
+            elif not (tn.get("always_out") and not (A is not None and D is not None and A.note in tn.get("stay_notes", []) and D.note in tn.get("stay_notes", []))) and D.dep(X) - A.arr(X) <= stay: add(self.turn_key(X, A.dir, A), A.arr(X), D.dep(X) + self.pad, D)
             else: pend.setdefault(X, []).append((A.arr(X) + tn["out_after"], D.dep(X) - tn["back_before"], A, D))
         for X, L in pend.items():
             s = self.cfg.st(X); tn = s["turn"]; free = []
@@ -97,14 +97,14 @@ class Checker:
                     out = len(free) < s.get("sidings", 0) - sum(n for t, n in stored.get(X, []) if t <= b)
                     if out: free.append(e)
                 if out:
-                    add(self.turn_key(X, A.dir), A.arr(X), A.arr(X) + tn["out_after"], A)
-                    add(self.turn_key(X, D.dir), D.dep(X) - tn["back_before"], D.dep(X) + self.pad, D)
+                    add(self.turn_key(X, A.dir, A), A.arr(X), A.arr(X) + tn["out_after"], A)
+                    add(self.turn_key(X, D.dir, D), D.dep(X) - tn["back_before"], D.dep(X) + self.pad, D)
                 else:
                     side = D.dir if tn.get("stay_side") == "dep" else A.dir
-                    add(self.turn_key(X, side), A.arr(X), D.dep(X) + self.pad, D)
+                    add(self.turn_key(X, side, D if tn.get("stay_side") == "dep" else A), A.arr(X), D.dep(X) + self.pad, D)
         for A in trains:
             if A in used: continue
-            X = A.d; add(self.turn_key(X, A.dir), A.arr(X), A.arr(X) + self.cfg.st(X)["turn"]["out_after"], A)
+            X = A.d; add(self.turn_key(X, A.dir, A), A.arr(X), A.arr(X) + self.cfg.st(X)["turn"]["out_after"], A)
         return occ
 
     # ---- 判定
@@ -199,17 +199,13 @@ class Checker:
         out.sort(key=lambda c: c[1]); return out
 
     # ---- 待避（抜く列車 A, 抜かれる列車 B, 駅, 乗り換えができるか）
-    def parallel_at(self, A, B, x):
-        """A と B が x の手前か先の駅間で、複々線の別の線を走る（x での順序の入れ替わりは、待たずに並んで走った結果）"""
-        def ed(t, j):
-            i = t.index(x) + j
-            if not 0 <= i < len(t.route): return None
-            a, b = (t.route[i], x) if j < 0 else (x, t.route[i])
-            return self.cfg.edge_track(t.kind, a, b)
-        for j in (-1, 1):
-            ta, tb = ed(A, j), ed(B, j)
-            if ta is not None and tb is not None and ta != tb: return True
-        return False
+    def leaves_together(self, A, B, x):
+        """A と B が x を出たあと、同じ駅間を同じ線で走る（複々線のある設定の待避の見方。pattern.py の待避と同じ：
+        抜かれる列車は、抜く列車を先に出すために待つ。x の手前が別の線でも、x の先で同じ線に合流するなら待避＝学院前の下り・新犬村の上り。
+        x の先で別の線・別の駅間へ分かれるなら、どちらも相手を待っていないので待避にしない）"""
+        i, j = A.index(x) + 1, B.index(x) + 1
+        if i >= len(A.route) or j >= len(B.route) or A.route[i] != B.route[j]: return False
+        return self.cfg.edge_track(A.kind, x, A.route[i]) == self.cfg.edge_track(B.kind, x, B.route[j])
 
     def overtakes(self, trains):
         out = []; by = {}; quad = bool(self.cfg.raw.get("quad"))
@@ -221,7 +217,7 @@ class Checker:
                     for A in L:
                         if A is B or x not in A._i or x in (A.o, A.d): continue
                         if B.arr(x) < A.arr(x) and A.dep(x) < B.dep(x):
-                            if quad and self.parallel_at(A, B, x): continue      # 複々線の別の線どうしは待避にしない
+                            if quad and not self.leaves_together(A, B, x): continue      # 複々線のある設定：x の先で同じ線を続けて走るときだけ待避
                             out.append((A, B, x, A.stopped(x)))
         return out
 
