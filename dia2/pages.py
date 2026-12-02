@@ -140,7 +140,7 @@ def pattern(label, folder):
         trains.append({"id": f"t{i}", "kind": t.kind, "o": t.o, "d": t.d, "dir": t.dir, "note": notes[id(t)], "line": line_map(cfg, t), "rows": rows(t, TRK.get(id(t))), "cars": t.cars, "kai": t.note == "車両回送"})
     return {"label": label, "file": f"{os.path.relpath(folder).replace(os.sep, '/')}（{cfn}）", "how": pj.get("作り方", ""), "state": pj.get("状態", ""),
             "off": off, "m": m, "n": len(hour), "ev": ev, "gap": gap, "waits": waits, "ov": ov, "xf": xf, "trains": trains,
-            "score": cfg.raw["score"], "even": cfg.raw.get("build", {}).get("even", []), "nohold": {k: v for k, v in cfg.policy.items() if k.startswith("no_hold")}}
+            "score": cfg.raw["score"], "quad": bool(cfg.raw.get("quad")), "even": cfg.raw.get("build", {}).get("even", []), "nohold": {k: v for k, v in cfg.policy.items() if k.startswith("no_hold")}}
 
 
 def main():
@@ -166,7 +166,8 @@ def main():
     main_st = L["本線"]["stations"]; km = dict((s, k) for s, k in main_st)
     D = {"pats": pats, "t0": DW[0], "t1": DW[1], "only": sorted(ONLY), "split_at": cfg.raw.get("cars", {}).get("split_at", ""),
          "main": [[s, k, s in MAJ] for s, k in main_st], "hasu": [[s, k, s in MAJ] for s, k in L["蓮木線"]["stations"]],
-         "single": [[km[a], km[b]] for a, b in L["本線"]["single"]]}
+         "single": [[km[a], km[b]] for a, b in L["本線"]["single"]],
+         "quad": sorted({(km[q["from"]], km[q["to"]]) for p in args for q in Config.load(glob.glob(os.path.join(p.split("=", 1)[1], "*.toml"))[0]).raw.get("quad", []) if q["line"] == "本線"})}      # 複々線の区間（どれかの案にあれば、ダイヤグラムに帯で示す）
     tmpl = open(os.path.join(HERE, "compare_tmpl.html"), encoding="utf-8").read()
     os.makedirs(os.path.dirname(out), exist_ok=True)
     if len(pats) == 1 and not ONLY and not title:      # 1案だけのとき（--title があればそちらを使う。2026-11-23 指定した題が使われていなかった）：題名と説明を、その案のページにする

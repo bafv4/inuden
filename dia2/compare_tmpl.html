@@ -217,6 +217,7 @@ const ROWS=[
   {l:"上り 快速",s:"新犬村発",get:p=>off(p,"2U"),f:ms},
   {l:"上り 急行",get:p=>off(p,"1U"),f:ms},
   {l:"上り 各停",get:p=>off(p,"0U"),f:ms},
+  ...(P.some(p=>off(p,"3D")!=null)?[{l:"下り 各停（蓮木線）",s:"軒屋発。蓮木線の各停を軒屋まで直通させた案だけ",get:p=>off(p,"3D"),f:ms},{l:"上り 各停（蓮木線）",s:"新犬村発",get:p=>off(p,"3U"),f:ms}]:[]),
 ];
 $('cmp').innerHTML=`<thead><tr><th class="l"></th>${P.map(p=>`<th>${p.label}<span class="f">${p.file}</span></th>`).join('')}</tr></thead><tbody>`+ROWS.map(r=>{
   if(r.cap)return `<tr class="cap"><td colspan="${P.length+1}">${r.cap}</td></tr>`;
@@ -278,6 +279,7 @@ function draw(p,cv,lab){
   }
   for(const s of st){g.strokeStyle=s[2]?css('--dia-major'):css('--dia-st');g.lineWidth=s[2]?1:0.7;g.beginPath();g.moveTo(0,Y(s[1]));g.lineTo(W,Y(s[1]));g.stroke();}
   if(line==="main"){for(const [a,b] of D.single){g.fillStyle='rgba(184,154,130,.10)';g.fillRect(0,Y(a),W,Y(b)-Y(a));}}
+  if(line==="main"&&p.quad){for(const [a,b] of (D.quad||[])){g.fillStyle='rgba(35,105,98,.07)';g.fillRect(0,Y(a),W,Y(b)-Y(a));g.fillStyle=css('--teal');g.font='11px '+css('--f-ui');g.textAlign='left';g.fillText('複々線',4,Y(a)+(Y(b)-Y(a))/2+4);}}
   const cache=[],order=["各停","急行","快速"];
   for(const t of p.trains.slice().sort((a,b)=>order.indexOf(a.kind)-order.indexOf(b.kind))){
     const pts=trainPts(t,line); if(pts.filter(q=>q).length<2)continue;
