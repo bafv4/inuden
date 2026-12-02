@@ -105,13 +105,23 @@ def main():
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 4) - 2))
     a = ap.parse_args()
     cfg = Config.load(a.config); rt = Runtime(cfg); pt = Pattern(cfg, rt)
-    C = pt.canonical(); m, info = pt.build(C)
+    warm = a.hint and os.path.isdir(a.hint)
+    C = pt.canonical(); m, info = pt.build(C, pin={} if warm else None)      # 出力フォルダから始めるときは発車の位置を固定しない（その案の固定のしかたと合わないことがあるため）
     if m.bad: print("定数の矛盾：", m.bad[:5])
     V = m.vars
     if a.hint:
-        if os.path.isdir(a.hint): h = {k: (v["D"], v["holds"], v["shift"]) for k, v in json.load(open(os.path.join(a.hint, "pattern.json"), encoding="utf-8"))["classes"].items()}
-        else: h = hint_from_pickle(pt, C, a.hint)
-        n = consistent_hint(pt, m, info, C, h)
+        if warm:          # dia2 の出力フォルダ：その解に全部を固定したモデルを解いて、補助の変数まで含めた値を得て、それを全部出発点に入れる（2026-12-02。前は型の名前で引く値を組で引いていて、1つも入っていなかった）
+            pj = json.load(open(os.path.join(a.hint, "pattern.json"), encoding="utf-8"))["classes"]
+            sol0 = {k: (v["D"], {x: int(y) for x, y in v["holds"].items()}, v["shift"]) for k, v in pj.items()}
+            m0, _ = pt.build(pt.canonical(), freeze=sol0, pin={})
+            s0 = cp_model.CpSolver(); s0.parameters.max_time_in_seconds = 120; s0.parameters.num_workers = a.workers
+            st0 = s0.solve(m0.m); assert st0 in (cp_model.OPTIMAL, cp_model.FEASIBLE), f"出発点の解がモデルで成り立たない：{s0.status_name(st0)}"
+            assert len(m0.vars) == len(m.vars), "出発点のモデルと変数の数が合わない"
+            for i0, v0 in m0.vars.items(): m.m.add_hint(m.vars[i0], s0.value(v0))
+            n = len(C); print(f"出発点の評価 {s0.objective_value / pt.Q:.1f}")
+        else:
+            h = hint_from_pickle(pt, C, a.hint)
+            n = consistent_hint(pt, m, info, C, h)
         print(f"出発点：{a.hint}（{n}/{len(C)} 型に入れた）")
     s = cp_model.CpSolver(); s.parameters.max_time_in_seconds = a.time; s.parameters.num_workers = a.workers
     st = s.solve(m.m); name = s.status_name(st)
